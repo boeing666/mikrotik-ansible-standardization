@@ -1,0 +1,43 @@
+# Пробный стенд: три точки разных «моделей» и версий RouterOS
+name: netstd
+
+x-chr7: &chr7
+  build: {context: ./chr, args: {CHR_VERSION: "7.25.1"}}
+  image: netstd/chr:7.25.1
+  restart: unless-stopped
+  networks: [mgmt]
+
+x-chr6: &chr6
+  build: {context: ./chr, args: {CHR_VERSION: "6.49.23"}}
+  image: netstd/chr:6.49.23
+  restart: unless-stopped
+  networks: [mgmt]
+
+services:
+  ekb-01:
+    <<: *chr7
+    hostname: ekb-01
+    environment: {EXTRA_NICS: 4}          # как hEX: 5 портов
+    volumes: [ekb-01:/data]
+
+  msk-01:
+    <<: *chr7
+    hostname: msk-01
+    environment: {EXTRA_NICS: 9}          # как RB4011: 10 портов
+    volumes: [msk-01:/data]
+
+  nsk-01:
+    <<: *chr6
+    hostname: nsk-01
+    environment: {EXTRA_NICS: 4}          # старая точка на RouterOS v6
+    volumes: [nsk-01:/data]
+
+networks:
+  mgmt:
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]
+
+volumes:
+  ekb-01:
+  msk-01:
+  nsk-01:
