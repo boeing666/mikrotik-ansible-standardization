@@ -2,7 +2,7 @@
 FROM alpine:3.22
 
 ARG CHR_VERSION=7.25.1
-RUN apk add --no-cache qemu-system-x86_64 qemu-img \
+RUN apk add --no-cache qemu-system-x86_64 qemu-img iproute2 iproute2-tc \
  && wget -q -O /tmp/chr.zip "https://download.mikrotik.com/routeros/${CHR_VERSION}/chr-${CHR_VERSION}.img.zip" \
  && unzip -q /tmp/chr.zip -d /tmp \
  && mkdir /chr && mv /tmp/chr-${CHR_VERSION}.img /chr/base.img \
@@ -16,6 +16,6 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 VOLUME /data
-# 22 SSH, 8728 API, 80 WebFig, 161/udp SNMP
-EXPOSE 22 8728 80 161/udp
+# 22 SSH, 8728 API, 8291 Winbox, 80 WebFig, 21 FTP, 161/udp SNMP
+EXPOSE 22 8728 8291 80 21 161/udp
 ENTRYPOINT ["/entrypoint.sh"]
