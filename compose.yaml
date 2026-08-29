@@ -1,43 +1,416 @@
-# Пробный стенд: три точки разных «моделей» и версий RouterOS
+# Сгенерировано lab/topology.py, правьте генератор, а не этот файл
 name: netstd
 
-x-chr7: &chr7
-  build: {context: ./chr, args: {CHR_VERSION: "7.25.1"}}
-  image: netstd/chr:7.25.1
+x-chr: &chr
   restart: unless-stopped
-  networks: [mgmt]
-
-x-chr6: &chr6
-  build: {context: ./chr, args: {CHR_VERSION: "6.49.23"}}
-  image: netstd/chr:6.49.23
-  restart: unless-stopped
-  networks: [mgmt]
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+  stop_grace_period: 60s
 
 services:
+  core-1:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: core-1
+    environment: {EXTRA_NICS: 5}
+    volumes: [core-1:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-core-1-core-2: {interface_name: d1}
+      l-hub-ekb-core-1: {interface_name: d2}
+      l-hub-msk-core-1: {interface_name: d3}
+      l-hub-spb-core-1: {interface_name: d4}
+      l-hub-nsk-core-1: {interface_name: d5}
+      l-hub-kzn-core-1: {interface_name: d6}
+      l-hub-nnv-core-1: {interface_name: d7}
+      l-hub-sam-core-1: {interface_name: d8}
+      l-hub-prm-core-1: {interface_name: d9}
+      l-hub-chl-core-1: {interface_name: d10}
+  core-2:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: core-2
+    environment: {EXTRA_NICS: 5}
+    volumes: [core-2:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-core-1-core-2: {interface_name: d1}
+      l-hub-ekb-core-2: {interface_name: d2}
+      l-hub-msk-core-2: {interface_name: d3}
+      l-hub-spb-core-2: {interface_name: d4}
+      l-hub-nsk-core-2: {interface_name: d5}
+      l-hub-kzn-core-2: {interface_name: d6}
+      l-hub-nnv-core-2: {interface_name: d7}
+      l-hub-sam-core-2: {interface_name: d8}
+      l-hub-prm-core-2: {interface_name: d9}
+      l-hub-chl-core-2: {interface_name: d10}
+  hub-ekb:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-ekb
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-ekb:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-ekb-core-1: {interface_name: d1}
+      l-hub-ekb-core-2: {interface_name: d2}
+      s-ekb-a: {interface_name: d3}
+      s-chl-b: {interface_name: d4}
+  hub-msk:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-msk
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-msk:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-msk-core-1: {interface_name: d1}
+      l-hub-msk-core-2: {interface_name: d2}
+      s-ekb-b: {interface_name: d3}
+      s-msk-a: {interface_name: d4}
+  hub-spb:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-spb
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-spb:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-spb-core-1: {interface_name: d1}
+      l-hub-spb-core-2: {interface_name: d2}
+      s-msk-b: {interface_name: d3}
+      s-spb-a: {interface_name: d4}
+  hub-nsk:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-nsk
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-nsk:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-nsk-core-1: {interface_name: d1}
+      l-hub-nsk-core-2: {interface_name: d2}
+      s-spb-b: {interface_name: d3}
+      s-nsk-a: {interface_name: d4}
+  hub-kzn:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-kzn
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-kzn:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-kzn-core-1: {interface_name: d1}
+      l-hub-kzn-core-2: {interface_name: d2}
+      s-nsk-b: {interface_name: d3}
+      s-kzn-a: {interface_name: d4}
+  hub-nnv:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-nnv
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-nnv:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-nnv-core-1: {interface_name: d1}
+      l-hub-nnv-core-2: {interface_name: d2}
+      s-kzn-b: {interface_name: d3}
+      s-nnv-a: {interface_name: d4}
+  hub-sam:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-sam
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-sam:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-sam-core-1: {interface_name: d1}
+      l-hub-sam-core-2: {interface_name: d2}
+      s-nnv-b: {interface_name: d3}
+      s-sam-a: {interface_name: d4}
+  hub-prm:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-prm
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-prm:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-prm-core-1: {interface_name: d1}
+      l-hub-prm-core-2: {interface_name: d2}
+      s-sam-b: {interface_name: d3}
+      s-prm-a: {interface_name: d4}
+  hub-chl:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: hub-chl
+    environment: {EXTRA_NICS: 7}
+    volumes: [hub-chl:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      l-hub-chl-core-1: {interface_name: d1}
+      l-hub-chl-core-2: {interface_name: d2}
+      s-prm-b: {interface_name: d3}
+      s-chl-a: {interface_name: d4}
   ekb-01:
-    <<: *chr7
+    <<: *chr
+    image: netstd/chr:7.25.1
     hostname: ekb-01
-    environment: {EXTRA_NICS: 4}          # как hEX: 5 портов
+    environment: {EXTRA_NICS: 7}
     volumes: [ekb-01:/data]
-
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-ekb-a: {interface_name: d1}
+      s-ekb-b: {interface_name: d2}
+  ekb-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: ekb-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [ekb-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-ekb-a: {interface_name: d1}
+      s-ekb-b: {interface_name: d2}
   msk-01:
-    <<: *chr7
+    <<: *chr
+    image: netstd/chr:7.25.1
     hostname: msk-01
-    environment: {EXTRA_NICS: 9}          # как RB4011: 10 портов
+    environment: {EXTRA_NICS: 2}
     volumes: [msk-01:/data]
-
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-msk-a: {interface_name: d1}
+      s-msk-b: {interface_name: d2}
+  msk-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: msk-02
+    environment: {EXTRA_NICS: 7}
+    volumes: [msk-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-msk-a: {interface_name: d1}
+      s-msk-b: {interface_name: d2}
+  spb-01:
+    <<: *chr
+    image: netstd/chr:6.49.18
+    hostname: spb-01
+    environment: {EXTRA_NICS: 2}
+    volumes: [spb-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-spb-a: {interface_name: d1}
+      s-spb-b: {interface_name: d2}
+  spb-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: spb-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [spb-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-spb-a: {interface_name: d1}
+      s-spb-b: {interface_name: d2}
   nsk-01:
-    <<: *chr6
+    <<: *chr
+    image: netstd/chr:7.25.1
     hostname: nsk-01
-    environment: {EXTRA_NICS: 4}          # старая точка на RouterOS v6
+    environment: {EXTRA_NICS: 7}
     volumes: [nsk-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-nsk-a: {interface_name: d1}
+      s-nsk-b: {interface_name: d2}
+  nsk-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: nsk-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [nsk-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-nsk-a: {interface_name: d1}
+      s-nsk-b: {interface_name: d2}
+  kzn-01:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: kzn-01
+    environment: {EXTRA_NICS: 2}
+    volumes: [kzn-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-kzn-a: {interface_name: d1}
+      s-kzn-b: {interface_name: d2}
+  kzn-02:
+    <<: *chr
+    image: netstd/chr:6.49.18
+    hostname: kzn-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [kzn-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-kzn-a: {interface_name: d1}
+      s-kzn-b: {interface_name: d2}
+  nnv-01:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: nnv-01
+    environment: {EXTRA_NICS: 2}
+    volumes: [nnv-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-nnv-a: {interface_name: d1}
+      s-nnv-b: {interface_name: d2}
+  nnv-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: nnv-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [nnv-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-nnv-a: {interface_name: d1}
+      s-nnv-b: {interface_name: d2}
+  sam-01:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: sam-01
+    environment: {EXTRA_NICS: 7}
+    volumes: [sam-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-sam-a: {interface_name: d1}
+      s-sam-b: {interface_name: d2}
+  sam-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: sam-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [sam-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-sam-a: {interface_name: d1}
+      s-sam-b: {interface_name: d2}
+  prm-01:
+    <<: *chr
+    image: netstd/chr:6.49.18
+    hostname: prm-01
+    environment: {EXTRA_NICS: 2}
+    volumes: [prm-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-prm-a: {interface_name: d1}
+      s-prm-b: {interface_name: d2}
+  prm-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: prm-02
+    environment: {EXTRA_NICS: 7}
+    volumes: [prm-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-prm-a: {interface_name: d1}
+      s-prm-b: {interface_name: d2}
+  chl-01:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: chl-01
+    environment: {EXTRA_NICS: 2}
+    volumes: [chl-01:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-chl-a: {interface_name: d1}
+      s-chl-b: {interface_name: d2}
+  chl-02:
+    <<: *chr
+    image: netstd/chr:7.25.1
+    hostname: chl-02
+    environment: {EXTRA_NICS: 2}
+    volumes: [chl-02:/data]
+    networks:
+      mgmt: {interface_name: eth0, gw_priority: 1}
+      s-chl-a: {interface_name: d1}
+      s-chl-b: {interface_name: d2}
+
+  lab:
+    build: ./lab
+    image: netstd/lab
+    restart: unless-stopped
+    ports: ['8080:8080']
+    volumes:
+      - ./build:/build:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [mgmt]
 
 networks:
   mgmt:
-    ipam:
-      config: [{subnet: 172.30.0.0/24}]
+    ipam: {config: [{subnet: 172.30.0.0/22}]}
+  l-core-1-core-2: {ipam: {config: [{subnet: 198.18.0.0/24}]}}
+  l-hub-ekb-core-1: {ipam: {config: [{subnet: 198.18.1.0/24}]}}
+  l-hub-ekb-core-2: {ipam: {config: [{subnet: 198.18.2.0/24}]}}
+  l-hub-msk-core-1: {ipam: {config: [{subnet: 198.18.3.0/24}]}}
+  l-hub-msk-core-2: {ipam: {config: [{subnet: 198.18.4.0/24}]}}
+  l-hub-spb-core-1: {ipam: {config: [{subnet: 198.18.5.0/24}]}}
+  l-hub-spb-core-2: {ipam: {config: [{subnet: 198.18.6.0/24}]}}
+  l-hub-nsk-core-1: {ipam: {config: [{subnet: 198.18.7.0/24}]}}
+  l-hub-nsk-core-2: {ipam: {config: [{subnet: 198.18.8.0/24}]}}
+  l-hub-kzn-core-1: {ipam: {config: [{subnet: 198.18.9.0/24}]}}
+  l-hub-kzn-core-2: {ipam: {config: [{subnet: 198.18.10.0/24}]}}
+  l-hub-nnv-core-1: {ipam: {config: [{subnet: 198.18.11.0/24}]}}
+  l-hub-nnv-core-2: {ipam: {config: [{subnet: 198.18.12.0/24}]}}
+  l-hub-sam-core-1: {ipam: {config: [{subnet: 198.18.13.0/24}]}}
+  l-hub-sam-core-2: {ipam: {config: [{subnet: 198.18.14.0/24}]}}
+  l-hub-prm-core-1: {ipam: {config: [{subnet: 198.18.15.0/24}]}}
+  l-hub-prm-core-2: {ipam: {config: [{subnet: 198.18.16.0/24}]}}
+  l-hub-chl-core-1: {ipam: {config: [{subnet: 198.18.17.0/24}]}}
+  l-hub-chl-core-2: {ipam: {config: [{subnet: 198.18.18.0/24}]}}
+  s-ekb-a: {ipam: {config: [{subnet: 198.18.19.0/24}]}}
+  s-ekb-b: {ipam: {config: [{subnet: 198.18.20.0/24}]}}
+  s-msk-a: {ipam: {config: [{subnet: 198.18.21.0/24}]}}
+  s-msk-b: {ipam: {config: [{subnet: 198.18.22.0/24}]}}
+  s-spb-a: {ipam: {config: [{subnet: 198.18.23.0/24}]}}
+  s-spb-b: {ipam: {config: [{subnet: 198.18.24.0/24}]}}
+  s-nsk-a: {ipam: {config: [{subnet: 198.18.25.0/24}]}}
+  s-nsk-b: {ipam: {config: [{subnet: 198.18.26.0/24}]}}
+  s-kzn-a: {ipam: {config: [{subnet: 198.18.27.0/24}]}}
+  s-kzn-b: {ipam: {config: [{subnet: 198.18.28.0/24}]}}
+  s-nnv-a: {ipam: {config: [{subnet: 198.18.29.0/24}]}}
+  s-nnv-b: {ipam: {config: [{subnet: 198.18.30.0/24}]}}
+  s-sam-a: {ipam: {config: [{subnet: 198.18.31.0/24}]}}
+  s-sam-b: {ipam: {config: [{subnet: 198.18.32.0/24}]}}
+  s-prm-a: {ipam: {config: [{subnet: 198.18.33.0/24}]}}
+  s-prm-b: {ipam: {config: [{subnet: 198.18.34.0/24}]}}
+  s-chl-a: {ipam: {config: [{subnet: 198.18.35.0/24}]}}
+  s-chl-b: {ipam: {config: [{subnet: 198.18.36.0/24}]}}
 
 volumes:
+  core-1:
+  core-2:
+  hub-ekb:
+  hub-msk:
+  hub-spb:
+  hub-nsk:
+  hub-kzn:
+  hub-nnv:
+  hub-sam:
+  hub-prm:
+  hub-chl:
   ekb-01:
+  ekb-02:
   msk-01:
+  msk-02:
+  spb-01:
+  spb-02:
   nsk-01:
+  nsk-02:
+  kzn-01:
+  kzn-02:
+  nnv-01:
+  nnv-02:
+  sam-01:
+  sam-02:
+  prm-01:
+  prm-02:
+  chl-01:
+  chl-02:

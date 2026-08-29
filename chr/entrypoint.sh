@@ -29,19 +29,21 @@ NICS="-netdev user,id=n0,net=10.0.2.0/24,$FWD -device virtio-net-pci,netdev=n0,m
 
 i=1
 while ip link show "d$i" >/dev/null 2>&1; do
-    # мост Linux здесь не подходит: он выучивает MAC роутера на порту dN по отражённым
-    # широковещательным кадрам и перестаёт отдавать ответы в tap
+    # мост Docker возвращает отправителю его же широковещательные кадры (hairpin), поэтому
+    # кадры с MAC самого роутера отбрасываются: иначе OSPF видит свои hello и не сходится,
+    # а мост Linux на месте mirred выучил бы MAC роутера не на том порту
+    MAC="$MACBASE:$(printf %02x "$i")"
     ip addr flush dev "d$i"
     ip tuntap add "tap$i" mode tap
     ip link set "d$i" promisc on up
     ip link set "tap$i" promisc on up
-    for pair in "d$i tap$i" "tap$i d$i"; do
-        set -- $pair
-        tc qdisc add dev "$1" ingress
-        tc filter add dev "$1" parent ffff: matchall action mirred egress redirect dev "$2"
-    done
+    tc qdisc add dev "d$i" ingress
+    tc filter add dev "d$i" parent ffff: prio 1 protocol all flower src_mac "$MAC" action drop
+    tc filter add dev "d$i" parent ffff: prio 2 matchall action mirred egress redirect dev "tap$i"
+    tc qdisc add dev "tap$i" ingress
+    tc filter add dev "tap$i" parent ffff: matchall action mirred egress redirect dev "d$i"
     NICS="$NICS -netdev tap,id=d$i,ifname=tap$i,script=no,downscript=no"
-    NICS="$NICS -device virtio-net-pci,netdev=d$i,mac=$MACBASE:$(printf %02x "$i")"
+    NICS="$NICS -device virtio-net-pci,netdev=d$i,mac=$MAC"
     i=$((i + 1))
 done
 
@@ -51,6 +53,17 @@ while [ "$j" -lt "$EXTRA_NICS" ]; do
     j=$((j + 1))
 done
 
+# При остановке контейнера роутер выключается штатно (ACPI): RouterOS 6 иначе теряет
+# конфигурацию, которую ещё не записал на диск.
+MON=/run/qemu-monitor
+shutdown() {
+    echo "system_powerdown" | socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || kill "$QEMU"
+    wait "$QEMU"
+}
+trap shutdown TERM INT
+
 # shellcheck disable=SC2086
-exec qemu-system-x86_64 $ACCEL -smp 1 -m "$RAM" -nographic -serial mon:stdio \
-    -drive file="$DISK",if=ide,format=qcow2 $NICS
+qemu-system-x86_64 $ACCEL -smp 1 -m "$RAM" -display none -serial stdio \
+    -monitor "unix:$MON,server,nowait" -drive file="$DISK",if=ide,format=qcow2 $NICS &
+QEMU=$!
+wait "$QEMU"

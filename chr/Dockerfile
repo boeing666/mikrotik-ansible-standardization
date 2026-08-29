@@ -2,7 +2,7 @@
 FROM alpine:3.22
 
 ARG CHR_VERSION=7.25.1
-RUN apk add --no-cache qemu-system-x86_64 qemu-img iproute2 iproute2-tc \
+RUN apk add --no-cache qemu-system-x86_64 qemu-img iproute2 iproute2-tc socat \
  && wget -q -O /tmp/chr.zip "https://download.mikrotik.com/routeros/${CHR_VERSION}/chr-${CHR_VERSION}.img.zip" \
  && unzip -q /tmp/chr.zip -d /tmp \
  && mkdir /chr && mv /tmp/chr-${CHR_VERSION}.img /chr/base.img \
