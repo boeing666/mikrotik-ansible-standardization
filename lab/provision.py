@@ -15,7 +15,12 @@ TOPO = json.load(open("/build/topology.json", encoding="utf-8"))
 def one(node):
     t0 = time.time()
     try:
-        return node["name"], ros.provision(node, TOPO), round(time.time() - t0)
+        result = ros.provision(node, TOPO)
+        if node["role"] == "core":
+            result += ", " + ros.dc_service(node, TOPO)
+        if node["role"] == "point":
+            result += ", " + ros.traffic(node, TOPO)
+        return node["name"], result, round(time.time() - t0)
     except Exception as e:
         return node["name"], f"ОШИБКА {type(e).__name__}: {e}", round(time.time() - t0)
 

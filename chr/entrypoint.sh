@@ -63,7 +63,7 @@ shutdown() {
 trap shutdown TERM INT
 
 # shellcheck disable=SC2086
-qemu-system-x86_64 $ACCEL -smp 1 -m "$RAM" -display none -serial stdio \
+qemu-system-x86_64 $ACCEL -smp "${SMP:-1}" -m "$RAM" -display none -serial stdio \
     -monitor "unix:$MON,server,nowait" -drive file="$DISK",if=ide,format=qcow2 $NICS &
 QEMU=$!
 wait "$QEMU"

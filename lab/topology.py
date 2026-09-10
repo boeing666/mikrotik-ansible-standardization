@@ -18,11 +18,12 @@ ROOT = Path(__file__).resolve().parent.parent
 REGIONS = [("ekb", "Екатеринбург"), ("msk", "Москва"), ("spb", "Санкт-Петербург"),
            ("nsk", "Новосибирск"), ("kzn", "Казань"), ("nnv", "Нижний Новгород"),
            ("sam", "Самара"), ("prm", "Пермь"), ("chl", "Челябинск")]
+# CHR 6.49.23 в QEMU теряет настройку после перезагрузки, 6.49.18 и 6.48.7 сохраняют
 V7, V6 = "7.25.1", "6.49.18"
 MODELS = {"hEX": 5, "RB4011": 10, "CCR2004": 12, "CCR2116": 16}   # число портов модели
 
 # стоимость OSPF: основной путь точки через свой hub и core-1, резервные дороже
-COST = {"core": 5, "up1": 10, "up2": 20, "primary": 10, "backup": 50}
+COST = {"core": 100, "up1": 10, "up2": 20, "primary": 10, "backup": 50}
 
 
 def build(points_per_region):
@@ -57,8 +58,10 @@ def build(points_per_region):
     for r, (code, _) in enumerate(REGIONS):
         hub = node(f"hub-{code}", "hub", code, V7, "CCR2004", r)
         hubs.append(hub)
-        link("up1", hub, core1, COST["up1"])
-        link("up2", hub, core2, COST["up2"])
+        # регионы поровну делят ядра: под программной эмуляцией одно ядро не тянет трафик всех точек
+        main, spare = (core1, core2) if r % 2 == 0 else (core2, core1)
+        link("up1", hub, main, COST["up1"])
+        link("up2", hub, spare, COST["up2"])
 
     seq = 0
     for r, (code, _) in enumerate(REGIONS):
@@ -82,8 +85,10 @@ def build(points_per_region):
         n["extra_nics"] = max(0, MODELS[n["model"]] - 1 - len(n["ifaces"]))
     for k, net in enumerate(nets):
         net["docker_subnet"] = f"198.18.{k}.0/24"
+    # бесплатная лицензия CHR режет порт до 1 Мбит/с: трафик точек делится так, чтобы канал hub->ЦОД не упирался
+    # "dc" - адрес сервисов ЦОД, его анонсируют оба ядра: при отказе core-1 маршрут уходит на core-2
     return {"regions": [{"code": c, "name": t} for c, t in REGIONS], "nodes": nodes, "nets": nets,
-            "core": core1["loopback"]}
+            "dc": "10.255.255.1", "traffic_scale": min(1.0, 2 / points_per_region)}
 
 
 def compose(topo):
@@ -92,12 +97,14 @@ def compose(topo):
              "  stop_grace_period: 60s",
              "", "services:"]
     for n in topo["nodes"]:
+        smp = 2 if n["role"] == "core" else 1       # ядро обслуживает трафик всех точек
         lines += [f"  {n['name']}:", "    <<: *chr", f"    image: netstd/chr:{n['version']}",
-                  f"    hostname: {n['name']}", f"    environment: {{EXTRA_NICS: {n['extra_nics']}}}",
+                  f"    hostname: {n['name']}", f"    environment: {{EXTRA_NICS: {n['extra_nics']}, SMP: {smp}}}",
                   f"    volumes: [{n['name']}:/data]", "    networks:",
                   "      mgmt: {interface_name: eth0, gw_priority: 1}"]
         lines += [f"      {i['net']}: {{interface_name: {i['dev']}}}" for i in n["ifaces"]]
     lines += ["", "  lab:", "    build: ./lab", "    image: netstd/lab", "    restart: unless-stopped",
+              "    env_file: [{path: .env, required: false}]",
               "    ports: ['8080:8080']", "    volumes:", "      - ./build:/build:ro",
               "      - /var/run/docker.sock:/var/run/docker.sock", "    networks: [mgmt]", "",
               "networks:", "  mgmt:", "    ipam: {config: [{subnet: 172.30.0.0/22}]}"]
