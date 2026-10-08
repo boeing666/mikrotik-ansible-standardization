@@ -85,7 +85,7 @@ def build(points_per_region):
         n["extra_nics"] = max(0, MODELS[n["model"]] - 1 - len(n["ifaces"]))
     for k, net in enumerate(nets):
         net["docker_subnet"] = f"198.18.{k}.0/24"
-    # бесплатная лицензия CHR режет порт до 1 Мбит/с: трафик точек делится так, чтобы канал hub->ЦОД не упирался
+    # трафик точек делится на их число: суммарная нагрузка на ядра (эмуляция без KVM) не зависит от размера сети
     # "dc" - адрес сервисов ЦОД, его анонсируют оба ядра: при отказе core-1 маршрут уходит на core-2
     return {"regions": [{"code": c, "name": t} for c, t in REGIONS], "nodes": nodes, "nets": nets,
             "dc": "10.255.255.1", "traffic_scale": min(1.0, 2 / points_per_region)}

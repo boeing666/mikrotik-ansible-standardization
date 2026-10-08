@@ -84,7 +84,10 @@ def dc_service(node, topo):
 
 
 def traffic(node, topo, on=True):
-    """Фоновый трафик точки в ЦОД: каждые 30 с bandwidth-test до core-1 (выгрузка и загрузка).
+    """Фоновый трафик точки в ЦОД: каждые 30 с bandwidth-test до адреса ЦОД (выгрузка и загрузка).
+
+    Скорости рассчитаны на пробную лицензию p1 (license.py). С бесплатной лицензией порт
+    ограничен 1 Мбит/с, и канал hub - ЦОД упрётся в лимит.
 
     Короткий цикл важен для сценариев: загрузка по сессии, открытой до обрыва канала, идёт
     на адрес основного канала и теряется, пока следующая сессия не откроется с резервного.
@@ -96,8 +99,8 @@ def traffic(node, topo, on=True):
     if not on:
         return "трафик выключен"
     h = sum(map(ord, node["name"]))
-    up = int((32 + h % 5 * 16) * topo["traffic_scale"])       # кбит/с из офиса в ЦОД
-    down = int((80 + h % 7 * 24) * topo["traffic_scale"])     # кбит/с из ЦОД в офис
+    up = int((160 + h % 5 * 80) * topo["traffic_scale"])      # кбит/с из офиса в ЦОД
+    down = int((400 + h % 7 * 120) * topo["traffic_scale"])   # кбит/с из ЦОД в офис
     test = (f"/tool bandwidth-test address={topo['dc']} protocol=udp direction=both "
             f"local-tx-speed={up}k remote-tx-speed={down}k duration=29s")
     run(api, "/system/scheduler/add", name="lab-traffic", interval="30s", on_event=test)

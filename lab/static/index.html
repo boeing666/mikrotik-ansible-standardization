@@ -49,7 +49,7 @@ const C = { blue:"#4472C4", orange:"#ED7D31", green:"#70AD47", yellow:"#FFC000",
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
 let topo = null, state = null, ws = null, pos = {}, edges = [], particles = [], W = 0, H = 0, dpr = 1;
 const acc = {};                         // накопитель частиц по направлению канала
-const BIT_PER_DOT = 12000;               // одна частица = 12 кбит трафика
+const BIT_PER_DOT = 48000;               // одна частица = 48 кбит трафика
 const SPEED = 170;                       // px/с
 
 function resize() {
@@ -131,7 +131,7 @@ function drawEdges() {
   for (const e of edges) {
     const s = edgeState(e.id) || { up: false, ab: 0, ba: 0 };
     if (e.kind === "backup" && !showBackup && s.ab + s.ba < 20000 && !s.fault) continue;
-    const load = Math.min((s.ab + s.ba) / 1e6, 1);
+    const load = Math.min((s.ab + s.ba) / 5e6, 1);      // толщина канала: до 5 Мбит/с
     ctx.beginPath(); ctx.moveTo(e.path.p.x, e.path.p.y);
     if (e.path.c) ctx.quadraticCurveTo(e.path.c.x, e.path.c.y, e.path.q.x, e.path.q.y); else ctx.lineTo(e.path.q.x, e.path.q.y);
     let color = C.line, width = e.kind === "backup" ? 1 : 1.5 + load * 3, dash = e.kind === "backup" ? [4, 4] : [];
