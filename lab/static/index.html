@@ -5,144 +5,227 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Стенд сети заказчика</title>
 <style>
-  :root { --bg:#ffffff; --ink:#262626; --muted:#7f7f7f; --line:#d9d9d9; --panel:#f7f7f7;
-          --blue:#4472C4; --orange:#ED7D31; --green:#70AD47; --yellow:#FFC000; --red:#C00000; --navy:#264478; }
+  :root { --ink:#262626; --muted:#6f6f6f; --line:#e0e0e0; --panel:#fafafa; --card:#fff;
+          --blue:#4472C4; --navy:#264478; --orange:#ED7D31; --green:#70AD47; --yellow:#FFC000; --red:#C00000; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI", Calibri, sans-serif; color:var(--ink); background:var(--bg);
-         display:flex; height:100vh; overflow:hidden; }
-  #map { flex:1; min-width:0; position:relative; }
-  canvas { display:block; width:100%; height:100%; cursor:crosshair; }
-  aside { width:300px; border-left:1px solid var(--line); background:var(--panel); padding:14px;
-          overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
-  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:8px 0 2px; }
-  button { font:inherit; font-size:14px; text-align:left; padding:8px 10px; border:1px solid var(--line);
-           background:#fff; border-radius:6px; cursor:pointer; }
-  button:hover:not(:disabled) { border-color:var(--blue); }
-  button:disabled { opacity:.45; cursor:default; }
-  button.rec { border-color:var(--red); color:var(--red); }
-  button.rec.on { background:var(--red); color:#fff; }
-  .hint { font-size:12px; color:var(--muted); line-height:1.45; }
-  label { font-size:13px; display:flex; gap:6px; align-items:center; }
-  @media (max-width: 800px) { body { flex-direction:column; } aside { width:auto; height:40vh; border-left:0;
-    border-top:1px solid var(--line); } }
+  html, body { height:100%; }
+  body { margin:0; font-family:"Segoe UI", Calibri, sans-serif; color:var(--ink); background:#fff;
+         display:grid; grid-template-columns: 1fr 360px; height:100vh; overflow:hidden; }
+  #map { position:relative; min-width:0; }
+  canvas { display:block; width:100%; height:100%; }
+  aside { border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:18px 18px 28px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:22px 0 10px; }
+  h2:first-child { margin-top:0; }
+  .demo { width:100%; padding:14px; border:0; border-radius:10px; background:var(--navy); color:#fff;
+          font:600 16px "Segoe UI", Calibri, sans-serif; cursor:pointer; text-align:left; }
+  .demo small { display:block; font-weight:400; font-size:12.5px; opacity:.85; margin-top:4px; line-height:1.4; }
+  .demo:hover:not(:disabled) { background:#1d3560; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:11px 12px; margin-bottom:8px;
+          display:grid; grid-template-columns:1fr auto; gap:4px 10px; align-items:center; }
+  .card b { font-size:14px; }
+  .card p { grid-column:1 / -1; margin:0; font-size:12.5px; color:var(--muted); line-height:1.4; }
+  .card button, .btn { font:inherit; font-size:13px; padding:6px 12px; border-radius:7px; border:1px solid var(--line);
+          background:#fff; cursor:pointer; white-space:nowrap; }
+  .card button:hover:not(:disabled), .btn:hover:not(:disabled) { border-color:var(--blue); color:var(--blue); }
+  button:disabled { opacity:.4; cursor:default; }
+  .card.active { border-color:var(--yellow); box-shadow:0 0 0 2px #FFF2CC; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .rec.on { background:var(--red); border-color:var(--red); color:#fff; }
+  ul { margin:0; padding-left:18px; font-size:13px; line-height:1.55; }
+  li { margin-bottom:3px; }
+  .facts { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .fact { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 10px; }
+  .fact b { display:block; font-size:20px; }
+  .fact span { font-size:12px; color:var(--muted); }
+  label { font-size:13px; display:flex; gap:7px; align-items:center; margin-bottom:5px; }
+  .hint { font-size:12.5px; color:var(--muted); line-height:1.45; }
+  #tip { position:absolute; pointer-events:none; background:#fff; border:1px solid var(--line); border-radius:8px;
+         padding:9px 11px; font-size:12.5px; line-height:1.5; box-shadow:0 4px 14px rgba(0,0,0,.12); display:none;
+         min-width:190px; }
+  #tip b { font-size:14px; }
+  @media (max-width: 900px) { body { grid-template-columns:1fr; grid-template-rows:62vh 1fr; }
+    aside { border-left:0; border-top:1px solid var(--line); } }
 </style>
 </head>
 <body>
-<div id="map"><canvas id="cv"></canvas></div>
+<div id="map"><canvas id="cv"></canvas><div id="tip"></div></div>
 <aside>
-  <h2>Сценарии</h2>
-  <div id="scenarios" style="display:flex;flex-direction:column;gap:6px"></div>
-  <button id="heal">Снять все неисправности</button>
-  <h2>Видео</h2>
-  <button id="rec" class="rec">● Записать видео</button>
+  <h2>Демонстрация</h2>
+  <button class="demo" id="demo">▶ Показ: все сценарии подряд<small>Шесть сценариев один за другим, около 6 минут. Перед показом включите запись видео.</small></button>
+  <h2>Сценарии по одному</h2>
+  <div id="scenarios"></div>
+  <div class="row"><button class="btn" id="heal">Снять все неисправности</button>
+    <button class="btn rec" id="rec">● Записать видео</button></div>
+  <h2>Что сделано</h2>
+  <div class="facts" id="facts"></div>
+  <ul style="margin-top:10px">
+    <li>Каждый узел - настоящий роутер MikroTik CHR (RouterOS) в контейнере Docker, у каждого свой диск и настройки.</li>
+    <li>Каналы связи - сети Docker, подключённые прямо к портам роутеров. Маршруты строит OSPF, как в реальной сети.</li>
+    <li>Карта не рисует «модель»: раз в секунду сервер опрашивает каждый роутер по API (счётчики портов, соседи OSPF, маршрут к ЦОД).</li>
+    <li>Отказы делаются по-настоящему: обрыв и деградация канала (netem на порту), изоляция узла, ошибочное правило firewall.</li>
+    <li>Стенд поднимается одной командой и масштабируется генератором до полной сети 140 точек.</li>
+  </ul>
   <h2>Вид</h2>
   <label><input type="checkbox" id="labels" checked> Подписи точек</label>
   <label><input type="checkbox" id="backup" checked> Резервные каналы</label>
+  <label><input type="checkbox" id="inset" checked> Вся Россия в углу</label>
   <h2>Вручную</h2>
-  <div class="hint">Щелчок по каналу обрывает его или восстанавливает. Щелчок по узлу выключает
-    его или включает (пауза контейнера). Данные на карте приходят с роутеров по API раз в секунду.</div>
+  <div class="hint">Щелчок по каналу обрывает или восстанавливает его. Щелчок по узлу изолирует или возвращает его.
+    Наведите курсор на узел, чтобы увидеть модель, версию RouterOS, текущий канал и трафик.</div>
 </aside>
 <script>
 "use strict";
 const C = { blue:"#4472C4", orange:"#ED7D31", green:"#70AD47", yellow:"#FFC000", red:"#C00000", navy:"#264478",
-            grey:"#A5A5A5", line:"#BFBFBF", ink:"#262626", muted:"#7f7f7f" };
-const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
-let topo = null, state = null, ws = null, pos = {}, edges = [], particles = [], W = 0, H = 0, dpr = 1;
-const acc = {};                         // накопитель частиц по направлению канала
-const BIT_PER_DOT = 48000;               // одна частица = 48 кбит трафика
-const SPEED = 170;                       // px/с
+            grey:"#A5A5A5", line:"#B4B4B4", ink:"#262626", muted:"#6f6f6f", land:"#F6F5F0", landEdge:"#C9C6BC",
+            other:"#EFEFEF", otherEdge:"#DCDCDC", sea:"#F3F7FB" };
+const FONT = "Segoe UI, Calibri, sans-serif";
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), tip = document.getElementById("tip");
+let topo = null, geo = null, state = null, ws = null, W = 0, H = 0, dpr = 1;
+let pos = {}, edges = [], particles = [], mapRect = null, proj = null, insetProj = null, dcBox = null, hover = null;
+const acc = {};
+const BIT_PER_DOT = 48000, SPEED = 180;
+const VIEW = { lon: [27, 88], lat: [50.2, 62.5] };          // европейская часть, Урал, Западная Сибирь
 
+// ---------------------------------------------------------------- проекция Альберса
+function albers(lon0, p1, p2, lat0) {
+  const r = Math.PI / 180, n = (Math.sin(p1 * r) + Math.sin(p2 * r)) / 2;
+  const c = Math.cos(p1 * r) ** 2 + 2 * n * Math.sin(p1 * r), rho0 = Math.sqrt(c - 2 * n * Math.sin(lat0 * r)) / n;
+  return (lon, lat) => {
+    const rho = Math.sqrt(c - 2 * n * Math.sin(lat * r)) / n, th = n * (lon - lon0) * r;
+    return [rho * Math.sin(th), -(rho0 - rho * Math.cos(th))];
+  };
+}
+function fit(raw, lonR, latR, rect) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let i = 0; i <= 24; i++) for (const [lo, la] of [[lonR[0] + (lonR[1] - lonR[0]) * i / 24, latR[0]],
+        [lonR[0] + (lonR[1] - lonR[0]) * i / 24, latR[1]], [lonR[0], latR[0] + (latR[1] - latR[0]) * i / 24],
+        [lonR[1], latR[0] + (latR[1] - latR[0]) * i / 24]]) {
+    const [x, y] = raw(lo, la); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const s = Math.min(rect.w / (x1 - x0), rect.h / (y1 - y0));
+  const ox = rect.x + (rect.w - (x1 - x0) * s) / 2 - x0 * s, oy = rect.y + (rect.h - (y1 - y0) * s) / 2 - y0 * s;
+  return (lon, lat) => { const [x, y] = raw(lon, lat); return { x: x * s + ox, y: y * s + oy }; };
+}
+
+// ---------------------------------------------------------------- раскладка
 function resize() {
   dpr = window.devicePixelRatio || 1;
   const r = cv.parentElement.getBoundingClientRect();
   W = r.width; H = r.height;
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (topo) layout();
+  if (topo && geo) layout();
 }
 
 function layout() {
-  // карта чуть правее центра: слева сводка и журнал
-  const cx = W * 0.53, cy = H * 0.5, R = Math.min(W * 0.92, H * 1.02);
-  const hubs = topo.nodes.filter(n => n.role === "hub");
-  const step = 2 * Math.PI / hubs.length;
+  const top = 150;
+  mapRect = { x: 16, y: top, w: W - 32, h: H - top - 12 };
+  proj = fit(albers(57, 50, 62, 56), VIEW.lon, VIEW.lat, mapRect);
+  const ir = { x: W - 250, y: H - 128, w: 236, h: 112 };
+  insetProj = { rect: ir, f: fit(albers(100, 52, 64, 60), [27, 190], [41, 78], { x: ir.x + 6, y: ir.y + 6, w: ir.w - 12, h: ir.h - 12 }) };
   pos = {};
-  const cores = topo.nodes.filter(n => n.role === "core");
-  cores.forEach((n, i) => pos[n.name] = { x: cx + (i - (cores.length - 1) / 2) * 70, y: cy, a: 0 });
-  hubs.forEach((h, i) => {
-    const a = -Math.PI / 2 + i * step;
-    pos[h.name] = { x: cx + Math.cos(a) * R * 0.25, y: cy + Math.sin(a) * R * 0.25, a };
-    const pts = topo.nodes.filter(n => n.role === "point" && n.region === h.region);
-    const spread = step * 0.62;
-    pts.forEach((p, k) => {
-      const b = a + (pts.length > 1 ? -spread / 2 + spread * k / (pts.length - 1) : 0);
-      const rr = R * (0.40 + (pts.length > 8 ? (k % 2) * 0.045 : 0));
-      pos[p.name] = { x: cx + Math.cos(b) * rr, y: cy + Math.sin(b) * rr, a: b };
+  const k = Math.min(1, mapRect.w / 1100);
+  for (const reg of topo.regions) {
+    const hub = topo.nodes.find(n => n.role === "hub" && n.region === reg.code);
+    const p = proj(reg.lon, reg.lat);
+    pos[hub.name] = { x: p.x, y: p.y, city: reg.name };
+    const pts = topo.nodes.filter(n => n.role === "point" && n.region === reg.code);
+    const rr = (24 + pts.length * 2.2) * k;
+    pts.forEach((pt, i) => {
+      const a = -Math.PI / 2 + Math.PI / pts.length + i * 2 * Math.PI / pts.length;
+      pos[pt.name] = { x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr, a };
     });
-  });
+  }
+  // ЦОД: блок к востоку от Екатеринбурга, в пустом месте карты
+  const dc = proj(70.5, 59.6), city = proj(topo.dc_city.lon, topo.dc_city.lat);
+  dcBox = { x: dc.x - 62, y: dc.y - 30, w: 124, h: 60, city };
+  const cores = topo.nodes.filter(n => n.role === "core");
+  cores.forEach((n, i) => pos[n.name] = { x: dc.x + (i - (cores.length - 1) / 2) * 52, y: dc.y + 6 });
   edges = topo.edges.map(e => ({ ...e, path: edgePath(e) }));
 }
 
 function edgePath(e) {
   const p = pos[e.a], q = pos[e.b];
   if (e.kind !== "backup") return { p, q, c: null, len: Math.hypot(q.x - p.x, q.y - p.y) };
-  // резервный канал точки к hub соседнего региона: дуга наружу
-  const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, cx = W * 0.53, cy = H * 0.5;
-  const k = 0.35, c = { x: mx + (mx - cx) * k, y: my + (my - cy) * k };
+  const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
+  const c = { x: mx - dy / d * d * 0.18, y: my + dx / d * d * 0.18 };
   let len = 0, prev = p;
-  for (let i = 1; i <= 16; i++) { const pt = bez(p, c, q, i / 16); len += Math.hypot(pt.x - prev.x, pt.y - prev.y); prev = pt; }
+  for (let i = 1; i <= 16; i++) { const t = bez(p, c, q, i / 16); len += Math.hypot(t.x - prev.x, t.y - prev.y); prev = t; }
   return { p, q, c, len };
 }
 function bez(p, c, q, t) { const u = 1 - t; return { x: u*u*p.x + 2*u*t*c.x + t*t*q.x, y: u*u*p.y + 2*u*t*c.y + t*t*q.y }; }
 function at(path, t) { return path.c ? bez(path.p, path.c, path.q, t) : { x: path.p.x + (path.q.x - path.p.x) * t, y: path.p.y + (path.q.y - path.p.y) * t }; }
-
-function edgeState(id) { return state ? state.edges.find(e => e.id === id) : null; }
-function nodeState(n) { return state ? state.nodes[n] : null; }
+const edgeState = id => state ? state.edges.find(e => e.id === id) : null;
+const nodeState = n => state ? state.nodes[n] : null;
 
 // ---------------------------------------------------------------- рисование
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
-  ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-  if (topo) { spawn(dt); drawEdges(); drawParticles(dt); drawNodes(now); drawOverlay(); }
+  if (topo && geo && mapRect) {
+    drawMap(); spawn(dt);
+    ctx.save(); ctx.beginPath(); ctx.rect(mapRect.x, mapRect.y, mapRect.w, mapRect.h); ctx.clip();
+    drawEdges(); drawParticles(dt); drawDc(); drawNodes(now); ctx.restore();
+    drawHeader(); drawLegend(); drawEvents(); if (document.getElementById("inset").checked) drawInset();
+  }
   requestAnimationFrame(frame);
 }
+
+function poly(rings, f, fill, stroke, lw) {
+  ctx.beginPath();
+  for (const r of rings) { r.forEach(([lo, la], i) => { const p = f(lo, la); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); ctx.closePath(); }
+  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke();
+}
+
+function drawMap() {
+  ctx.save();
+  roundRect(mapRect.x, mapRect.y, mapRect.w, mapRect.h, 12); ctx.fillStyle = C.sea; ctx.fill(); ctx.clip();
+  poly(geo.neighbors, proj, C.other, C.otherEdge, 0.8);
+  poly(geo.russia, proj, C.land, C.landEdge, 1.1);
+  ctx.restore();
+  ctx.font = `12px ${FONT}`; ctx.fillStyle = "#9a9a9a"; ctx.textAlign = "left";
+  ctx.fillText("РОССИЯ", ...xy(proj(46.5, 61.6)));
+}
+const xy = p => [p.x, p.y];
 
 function spawn(dt) {
   if (!state) return;
   for (const e of edges) {
     const s = edgeState(e.id);
-    if (!s || !s.up || (e.kind === "backup" && !document.getElementById("backup").checked && s.ab + s.ba < 20000)) continue;
+    if (!s || !s.up) continue;
     for (const [dir, bps] of [["ab", s.ab], ["ba", s.ba]]) {
       const key = e.id + dir;
       acc[key] = (acc[key] || Math.random()) + bps * dt / BIT_PER_DOT;
-      while (acc[key] >= 1) {
-        acc[key] -= 1;
-        particles.push({ e, dir, t: 0 });
-      }
+      while (acc[key] >= 1) { acc[key] -= 1; particles.push({ e, dir, t: 0 }); }
     }
   }
-  if (particles.length > 4000) particles.splice(0, particles.length - 4000);
+  if (particles.length > 5000) particles.splice(0, particles.length - 5000);
+}
+
+function strokePath(path) {
+  ctx.beginPath(); ctx.moveTo(path.p.x, path.p.y);
+  if (path.c) ctx.quadraticCurveTo(path.c.x, path.c.y, path.q.x, path.q.y); else ctx.lineTo(path.q.x, path.q.y);
 }
 
 function drawEdges() {
   const showBackup = document.getElementById("backup").checked;
   for (const e of edges) {
     const s = edgeState(e.id) || { up: false, ab: 0, ba: 0 };
-    if (e.kind === "backup" && !showBackup && s.ab + s.ba < 20000 && !s.fault) continue;
-    const load = Math.min((s.ab + s.ba) / 5e6, 1);      // толщина канала: до 5 Мбит/с
-    ctx.beginPath(); ctx.moveTo(e.path.p.x, e.path.p.y);
-    if (e.path.c) ctx.quadraticCurveTo(e.path.c.x, e.path.c.y, e.path.q.x, e.path.q.y); else ctx.lineTo(e.path.q.x, e.path.q.y);
-    let color = C.line, width = e.kind === "backup" ? 1 : 1.5 + load * 3, dash = e.kind === "backup" ? [4, 4] : [];
-    if (s.fault === "degraded") { color = C.yellow; dash = [8, 4]; width = 3; }
-    if (!s.up || s.fault === "cut") { color = C.red; dash = [6, 5]; width = 2; }
+    const busy = s.ab + s.ba > 20000;
+    if (e.kind === "backup" && !showBackup && !busy && !s.fault) continue;
+    const load = Math.min((s.ab + s.ba) / 5e6, 1);
+    strokePath(e.path);
+    let color = e.kind === "backup" ? (busy ? C.yellow : "#cfcfcf") : C.line;
+    let width = e.kind === "backup" ? (busy ? 2 : 1) : 1.2 + load * 3.5, dash = e.kind === "backup" ? [4, 4] : [];
+    if (s.fault === "degraded") { color = C.yellow; dash = [8, 4]; width = 3.5; }
+    if (!s.up || s.fault === "cut") { color = C.red; dash = [6, 5]; width = 2.2; }
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
-    if (!s.up || s.fault === "cut") cross(at(e.path, 0.5));
+    if (s.fault === "cut" || (!s.up && e.kind !== "backup")) cross(at(e.path, 0.5));
   }
 }
 function cross(p) {
-  ctx.strokeStyle = C.red; ctx.lineWidth = 2.5; ctx.beginPath();
+  ctx.strokeStyle = C.red; ctx.lineWidth = 2.6; ctx.beginPath();
   ctx.moveTo(p.x - 6, p.y - 6); ctx.lineTo(p.x + 6, p.y + 6); ctx.moveTo(p.x + 6, p.y - 6); ctx.lineTo(p.x - 6, p.y + 6); ctx.stroke();
 }
 
@@ -154,142 +237,215 @@ function drawParticles(dt) {
     pt.t += SPEED * dt / Math.max(pt.e.path.len, 1);
     if (pt.t >= 1) continue;
     const p = at(pt.e.path, pt.dir === "ab" ? pt.t : 1 - pt.t);
-    // к ЦОД (ab: точка -> hub -> ядро) синие, из ЦОД оранжевые
     ctx.fillStyle = pt.dir === "ab" ? C.blue : C.orange;
-    ctx.globalAlpha = s.fault === "degraded" ? 0.45 : 0.9;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = s.fault === "degraded" ? 0.4 : 0.9;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2.3, 0, 2 * Math.PI); ctx.fill();
     keep.push(pt);
   }
   ctx.globalAlpha = 1; particles = keep;
+}
+
+function drawDc() {
+  const b = dcBox;
+  ctx.setLineDash([3, 4]); ctx.strokeStyle = "#9a9a9a"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(b.city.x, b.city.y); ctx.lineTo(b.x, b.y + b.h / 2); ctx.stroke(); ctx.setLineDash([]);
+  roundRect(b.x, b.y, b.w, b.h, 10); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
+  ctx.strokeStyle = C.navy; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.font = `bold 12px ${FONT}`; ctx.fillStyle = C.navy; ctx.textAlign = "center";
+  ctx.fillText("ЦОД · " + topo.dc_city.name, b.x + b.w / 2, b.y + 15);
 }
 
 function drawNodes(now) {
   const labels = document.getElementById("labels").checked;
   for (const n of topo.nodes) {
     const p = pos[n.name], s = nodeState(n.name) || { up: false };
-    const r = n.role === "core" ? 15 : n.role === "hub" ? 11 : 6.5;
+    const r = n.role === "core" ? 13 : n.role === "hub" ? 10 : 5.5;
     let fill = n.role === "core" ? C.navy : n.role === "hub" ? C.blue : C.green;
     if (n.role === "point" && s.up) fill = s.via === "backup" ? C.yellow : s.via ? C.green : C.red;
     if (!s.up) fill = C.grey;
     ctx.beginPath();
-    if (n.role === "core") roundRect(p.x - r, p.y - r, 2 * r, 2 * r, 4); else ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
-    ctx.fillStyle = fill; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+    if (n.role === "core") roundRect(p.x - r, p.y - r * 0.8, 2 * r, 1.6 * r, 4); else ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
     if (!s.up) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.red; ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
+    if (hover === n.name) { ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
     if (s.badge) {
-      const col = { wait: C.grey, work: C.yellow, done: C.green, fail: C.red }[s.badge];
-      ctx.lineWidth = 3; ctx.strokeStyle = col;
+      ctx.lineWidth = 3; ctx.strokeStyle = { wait: C.grey, work: C.yellow, done: C.green, fail: C.red }[s.badge];
       ctx.globalAlpha = s.badge === "work" ? 0.5 + 0.5 * Math.sin(now / 120) : 1;
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, 0, 2 * Math.PI); ctx.stroke(); ctx.globalAlpha = 1;
     }
-    if (n.role !== "point" || labels) {
-      ctx.fillStyle = n.role === "point" ? C.muted : C.ink;
-      ctx.font = (n.role === "point" ? "11px " : "bold 12px ") + "Segoe UI, Calibri, sans-serif";
-      const out = n.role === "core" ? { x: 0, y: r + 13 } : { x: Math.cos(p.a) * (r + 12), y: Math.sin(p.a) * (r + 12) };
-      ctx.textAlign = n.role === "core" ? "center" : Math.cos(p.a) > 0.3 ? "left" : Math.cos(p.a) < -0.3 ? "right" : "center";
-      ctx.textBaseline = "middle";
-      const tag = n.role === "point" && n.version.startsWith("6") ? " v6" : "";
-      ctx.fillText(n.name + tag, p.x + out.x, p.y + out.y);
-      if (n.role === "hub") {
-        const reg = topo.regions.find(x => x.code === n.region);
-        ctx.font = "11px Segoe UI, Calibri, sans-serif"; ctx.fillStyle = C.muted;
-        ctx.fillText(reg ? reg.name : "", p.x + out.x, p.y + out.y + 13);
-      }
+    ctx.textBaseline = "middle";
+    if (n.role === "core") {
+      ctx.font = `11px ${FONT}`; ctx.fillStyle = C.ink; ctx.textAlign = "center"; ctx.fillText(n.name, p.x, p.y + r + 6);
+    } else if (n.role === "hub") {
+      ctx.textAlign = "center"; ctx.font = `bold 13px ${FONT}`; ctx.fillStyle = C.ink;
+      halo(p.city, p.x, p.y + r + 11); ctx.font = `11px ${FONT}`; ctx.fillStyle = C.muted; halo(n.name, p.x, p.y + r + 24);
+    } else if (labels) {
+      const c = Math.cos(p.a), s2 = Math.sin(p.a);
+      ctx.font = `10.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.textAlign = c > 0.3 ? "left" : c < -0.3 ? "right" : "center";
+      halo(n.name.slice(4) + (n.version.startsWith("6") ? " v6" : ""), p.x + c * 11, p.y + s2 * 11);
     }
+    ctx.textBaseline = "alphabetic";
   }
 }
+function halo(t, x, y) {
+  ctx.save(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(246,245,240,0.95)"; ctx.lineJoin = "round";
+  ctx.strokeText(t, x, y); ctx.restore(); ctx.fillText(t, x, y);
+}
 function roundRect(x, y, w, h, r) {
-  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-function drawOverlay() {
-  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = C.ink; ctx.font = "bold 17px Segoe UI, Calibri, sans-serif";
-  ctx.fillText("Сеть заказчика на стенде MikroTik CHR", 18, 30);
-  ctx.font = "12px Segoe UI, Calibri, sans-serif"; ctx.fillStyle = C.muted;
-  const time = state ? new Date(state.t * 1000).toLocaleTimeString("ru-RU") : "--:--:--";
-  ctx.fillText(`живые данные с ${topo.nodes.length} роутеров по API  ·  ${time}`, 18, 48);
-  if (!state) return;
-  // сводка
+// ---------------------------------------------------------------- шапка, плитки, легенда, журнал
+function kpis() {
   const nodes = Object.values(state.nodes), es = state.edges;
-  const up = nodes.filter(n => n.up).length, adj = es.filter(e => e.up).length;
   const pts = topo.nodes.filter(n => n.role === "point").map(n => state.nodes[n.name]);
-  const onBackup = pts.filter(n => n.up && n.via === "backup").length, lost = pts.filter(n => !n.up || !n.via).length;
-  const total = es.reduce((s, e) => s + e.ab + e.ba, 0) / 2;
-  const kpi = [["узлов на связи", `${up} / ${nodes.length}`], ["каналов OSPF", `${adj} / ${es.length}`],
-               ["точек на резерве", onBackup], ["точек без связи с ЦОД", lost], ["трафик", `${(total / 1e6).toFixed(1).replace(".", ",")} Мбит/с`]];
-  ctx.font = "12px Segoe UI, Calibri, sans-serif";
-  kpi.forEach(([k, v], i) => {
-    const y = 76 + i * 19;
-    ctx.fillStyle = C.muted; ctx.fillText(k, 18, y);
-    ctx.fillStyle = (k.includes("без связи") && v > 0) ? C.red : (k.includes("резерв") && v > 0) ? "#BF8F00" : C.ink;
-    ctx.font = "bold 12px Segoe UI, Calibri, sans-serif"; ctx.fillText(String(v), 160, y);
-    ctx.font = "12px Segoe UI, Calibri, sans-serif";
+  const total = es.filter(e => e.id.includes("core") && !e.id.startsWith("core-1|core-2")).reduce((s, e) => s + e.ab + e.ba, 0);
+  return [
+    ["Роутеров на связи", `${nodes.filter(n => n.up).length} / ${nodes.length}`, nodes.some(n => !n.up) ? C.red : C.ink],
+    ["Каналов OSPF в работе", `${es.filter(e => e.up).length} / ${es.length}`, es.some(e => !e.up) ? "#BF8F00" : C.ink],
+    ["Трафик через ЦОД", `${(total / 1e6).toFixed(1).replace(".", ",")} Мбит/с`, C.ink],
+    ["Точек на резервном канале", String(pts.filter(n => n.up && n.via === "backup").length), pts.some(n => n.up && n.via === "backup") ? "#BF8F00" : C.ink],
+    ["Точек без связи с ЦОД", String(pts.filter(n => !n.up || !n.via).length), pts.some(n => !n.up || !n.via) ? C.red : C.green],
+  ];
+}
+
+function drawHeader() {
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.ink; ctx.font = `bold 20px ${FONT}`;
+  ctx.fillText("Стенд сети заказчика: стандартизация MikroTik", 18, 32);
+  ctx.font = `13px ${FONT}`; ctx.fillStyle = C.muted;
+  const time = state ? new Date(state.t * 1000).toLocaleTimeString("ru-RU") : "--:--:--";
+  const v6 = topo.nodes.filter(n => n.version.startsWith("6")).length;
+  ctx.fillText(`${topo.nodes.length} роутеров MikroTik CHR в Docker (RouterOS 7.25 и ${v6} на 6.49) · OSPF · данные с роутеров по API раз в секунду · ${time}`, 18, 52);
+  if (!state) return;
+  const tiles = kpis(), gap = 10, tw = Math.min(200, (W - 36 - gap * 4) / 5);
+  tiles.forEach(([label, value, color], i) => {
+    const x = 18 + i * (tw + gap), y = 66;
+    roundRect(x, y, tw, 70, 10); ctx.fillStyle = "#fafafa"; ctx.fill(); ctx.strokeStyle = "#e3e3e3"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = color; ctx.font = `bold 24px ${FONT}`; ctx.fillText(value, x + 12, y + 33);
+    ctx.fillStyle = C.muted; ctx.font = `12px ${FONT}`; ctx.fillText(label, x + 12, y + 55);
   });
-  // легенда
-  const lg = [[C.blue, "трафик в ЦОД"], [C.orange, "трафик из ЦОД"], [C.green, "точка: основной канал"],
-              [C.yellow, "точка: резервный канал"], [C.red, "обрыв / нет маршрута"]];
-  lg.forEach(([c, t], i) => {
-    const x = W - 190, y = 28 + i * 18;
-    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y - 4, 5, 0, 2 * Math.PI); ctx.fill();
-    ctx.fillStyle = C.ink; ctx.fillText(t, x + 12, y);
-  });
-  // сценарий
   if (state.scenario) {
-    ctx.font = "bold 15px Segoe UI, Calibri, sans-serif";
-    const t = "Сценарий: " + state.scenario, w = ctx.measureText(t).width + 24, x = W * 0.53;
-    ctx.fillStyle = "#FFF2CC"; ctx.fillRect(x - w / 2, 62, w, 30);
-    ctx.fillStyle = C.ink; ctx.textAlign = "center"; ctx.fillText(t, x, 82); ctx.textAlign = "left";
+    const x = mapRect.x + mapRect.w / 2;
+    ctx.font = `bold 15px ${FONT}`;
+    const t1 = state.scenario, t2 = state.hint ? "Смотрите: " + state.hint : "";
+    const w = Math.max(ctx.measureText(t1).width, (ctx.font = `13px ${FONT}`, ctx.measureText(t2).width)) + 32;
+    roundRect(x - w / 2, mapRect.y + 10, w, t2 ? 50 : 32, 9); ctx.fillStyle = "#FFF2CC"; ctx.fill();
+    ctx.strokeStyle = "#F0D78C"; ctx.stroke();
+    ctx.textAlign = "center"; ctx.fillStyle = C.ink; ctx.font = `bold 15px ${FONT}`; ctx.fillText(t1, x, mapRect.y + 31);
+    if (t2) { ctx.font = `13px ${FONT}`; ctx.fillStyle = "#5c4a00"; ctx.fillText(t2, x, mapRect.y + 50); }
+    ctx.textAlign = "left";
   }
-  // журнал
-  const ev = state.events.slice(-9);
-  ctx.font = "12px Segoe UI, Calibri, sans-serif";
-  if (ev.length) {
-    const w = Math.max(...ev.map(e => ctx.measureText(e.text).width)) + 80;
-    ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.fillRect(10, H - 30 - ev.length * 17, w, ev.length * 17 + 22);
-  }
-  ev.forEach((e, i) => {
-    const y = H - 18 - (ev.length - 1 - i) * 17;
-    const col = { bad: C.red, warn: "#BF8F00", ok: "#548235", head: C.navy }[e.level] || C.ink;
-    ctx.fillStyle = C.muted; ctx.fillText(new Date(e.t * 1000).toLocaleTimeString("ru-RU"), 18, y);
-    ctx.fillStyle = col; ctx.font = (e.level === "head" ? "bold " : "") + "12px Segoe UI, Calibri, sans-serif";
-    ctx.fillText(e.text, 78, y); ctx.font = "12px Segoe UI, Calibri, sans-serif";
+}
+
+function drawLegend() {
+  const items = [["dot", C.blue, "трафик в ЦОД"], ["dot", C.orange, "трафик из ЦОД"], ["dot", C.green, "точка на основном канале"],
+                 ["dot", C.yellow, "точка на резервном канале"], ["dot", C.grey, "узел недоступен"],
+                 ["dash", C.yellow, "резервный канал в работе"], ["dash", C.red, "обрыв канала"]];
+  const x = mapRect.x + mapRect.w - 200, y = mapRect.y + 14;
+  roundRect(x - 10, y - 8, 200, items.length * 18 + 12, 9); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
+  ctx.font = `12px ${FONT}`; ctx.textAlign = "left";
+  items.forEach(([kind, c, t], i) => {
+    const yy = y + 6 + i * 18;
+    if (kind === "dot") { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 5, yy, 5, 0, 2 * Math.PI); ctx.fill(); }
+    else { ctx.strokeStyle = c; ctx.lineWidth = 2.2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x - 2, yy); ctx.lineTo(x + 13, yy); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle = C.ink; ctx.fillText(t, x + 20, yy + 4);
   });
 }
+
+function drawEvents() {
+  if (!state) return;
+  const ev = state.events.slice(-7);
+  if (!ev.length) return;
+  ctx.font = `12px ${FONT}`;
+  const w = Math.min(Math.max(...ev.map(e => ctx.measureText(e.text).width)) + 88, mapRect.w * 0.55);
+  const h = ev.length * 17 + 30, x = mapRect.x + 10, y = mapRect.y + mapRect.h - h - 10;
+  roundRect(x, y, w, h, 9); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill(); ctx.strokeStyle = "#e3e3e3"; ctx.stroke();
+  ctx.fillStyle = C.muted; ctx.font = `bold 11px ${FONT}`; ctx.fillText("ЖУРНАЛ СОБЫТИЙ", x + 12, y + 17);
+  ev.forEach((e, i) => {
+    const yy = y + 35 + i * 17;
+    ctx.font = `12px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(new Date(e.t * 1000).toLocaleTimeString("ru-RU"), x + 12, yy);
+    ctx.fillStyle = { bad: C.red, warn: "#BF8F00", ok: "#548235", head: C.navy }[e.level] || C.ink;
+    ctx.font = (e.level === "head" ? "bold " : "") + `12px ${FONT}`; ctx.fillText(e.text, x + 74, yy);
+  });
+}
+
+function drawInset() {
+  const { rect: r, f } = insetProj;
+  roundRect(r.x, r.y, r.w, r.h, 9); ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fill(); ctx.strokeStyle = "#e3e3e3"; ctx.stroke();
+  ctx.save(); roundRect(r.x, r.y, r.w, r.h, 9); ctx.clip();
+  poly(geo.russia, f, C.land, C.landEdge, 0.6);
+  ctx.beginPath();
+  for (let i = 0; i <= 20; i++) { const p = f(VIEW.lon[0] + (VIEW.lon[1] - VIEW.lon[0]) * i / 20, VIEW.lat[1]); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }
+  for (let i = 20; i >= 0; i--) { const p = f(VIEW.lon[0] + (VIEW.lon[1] - VIEW.lon[0]) * i / 20, VIEW.lat[0]); ctx.lineTo(p.x, p.y); }
+  ctx.closePath(); ctx.fillStyle = "rgba(68,114,196,0.15)"; ctx.fill(); ctx.strokeStyle = C.blue; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = C.navy;
+  for (const reg of topo.regions) { const p = f(reg.lon, reg.lat); ctx.beginPath(); ctx.arc(p.x, p.y, 1.8, 0, 2 * Math.PI); ctx.fill(); }
+  ctx.restore();
+  ctx.font = `10px ${FONT}`; ctx.fillStyle = "#9a9a9a"; ctx.textAlign = "right";
+  ctx.fillText("карта: Natural Earth", r.x + r.w - 6, r.y + r.h - 6); ctx.textAlign = "left";
+}
+
+// ---------------------------------------------------------------- подсказка по узлу
+function nodeAt(x, y) {
+  for (const n of topo.nodes) {
+    const p = pos[n.name];
+    if (p && Math.hypot(p.x - x, p.y - y) < (n.role === "point" ? 9 : 15)) return n;
+  }
+  return null;
+}
+const VIA = { primary: "основной канал к своему hub", backup: "резервный канал через соседний регион",
+              up1: "основной канал в ЦОД", up2: "резервный канал в ЦОД" };
+function showTip(n, x, y) {
+  const s = nodeState(n.name) || {};
+  let rx = 0, tx = 0;
+  for (const e of state ? state.edges : []) {
+    const [a, b] = e.id.split("|");
+    if (a === n.name) { tx += e.ab; rx += e.ba; } else if (b === n.name) { tx += e.ba; rx += e.ab; }
+  }
+  const role = { core: "ядро ЦОД", hub: "региональный узел", point: "точка присутствия" }[n.role];
+  const reg = topo.regions.find(r => r.code === n.region);
+  const fmt = v => (v / 1e6).toFixed(2).replace(".", ",") + " Мбит/с";
+  tip.innerHTML = `<b>${n.name}</b> · ${role}<br>${reg ? reg.name : "ЦОД"} · ${n.model} · RouterOS ${n.version}<br>` +
+    `состояние: ${s.up ? "на связи" : "<span style='color:#C00000'>недоступен</span>"}` +
+    (n.role !== "core" ? `<br>в ЦОД через: ${s.via ? VIA[s.via] : "нет маршрута"}` : "") +
+    `<br>соседей OSPF: ${s.full ?? "-"}<br>трафик: ↑ ${fmt(tx)}, ↓ ${fmt(rx)}`;
+  tip.style.display = "block";
+  tip.style.left = Math.min(x + 14, W - 230) + "px"; tip.style.top = Math.min(y + 14, H - 150) + "px";
+}
+cv.addEventListener("mousemove", ev => {
+  if (!topo) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, n = nodeAt(x, y);
+  hover = n ? n.name : null; cv.style.cursor = n ? "pointer" : "default";
+  if (n) showTip(n, x, y); else tip.style.display = "none";
+});
+cv.addEventListener("mouseleave", () => { hover = null; tip.style.display = "none"; });
 
 // ---------------------------------------------------------------- управление
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 cv.addEventListener("click", ev => {
   if (!topo) return;
-  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-  for (const n of topo.nodes) {
-    const p = pos[n.name];
-    if (Math.hypot(p.x - x, p.y - y) < (n.role === "point" ? 9 : 16)) {
-      const s = nodeState(n.name);
-      send({ op: "node", name: n.name, on: !!(s && s.paused) });
-      return;
-    }
-  }
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, n = nodeAt(x, y);
+  if (n) { const s = nodeState(n.name); send({ op: "node", name: n.name, on: !!(s && s.paused) }); return; }
   let best = null, bd = 7;
-  for (const e of edges) {
-    for (let i = 0; i <= 20; i++) {
-      const p = at(e.path, i / 20), d = Math.hypot(p.x - x, p.y - y);
-      if (d < bd) { bd = d; best = e; }
-    }
+  for (const e of edges) for (let i = 0; i <= 20; i++) {
+    const p = at(e.path, i / 20), d = Math.hypot(p.x - x, p.y - y);
+    if (d < bd) { bd = d; best = e; }
   }
   if (best) { const s = edgeState(best.id); send({ op: "edge", id: best.id, mode: s && s.fault ? null : "cut" }); }
 });
 
 document.getElementById("heal").onclick = () => send({ op: "heal" });
+document.getElementById("demo").onclick = () => send({ op: "scenario", key: "demo" });
 
 let recorder = null, chunks = [];
 document.getElementById("rec").onclick = ev => {
   const b = ev.currentTarget;
   if (recorder) { recorder.stop(); return; }
   const mime = ["video/webm;codecs=vp9", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
-  recorder = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 6e6 });
+  recorder = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 });
   chunks = [];
   recorder.ondataavailable = e => chunks.push(e.data);
   recorder.onstop = () => {
@@ -305,18 +461,30 @@ function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onmessage = m => {
     state = JSON.parse(m.data);
-    document.querySelectorAll("#scenarios button").forEach(b => b.disabled = !!state.scenario);
+    const busy = !!state.scenario;
+    document.querySelectorAll("#scenarios button, #demo").forEach(b => b.disabled = busy);
+    document.querySelectorAll("#scenarios .card").forEach(c =>
+      c.classList.toggle("active", busy && state.scenario.endsWith(c.dataset.title)));
   };
   ws.onclose = () => setTimeout(connect, 1500);
 }
 
-fetch("/api/topology").then(r => r.json()).then(t => {
-  topo = t; resize();
+function facts() {
+  const by = (f) => topo.nodes.filter(f).length;
+  const items = [[by(n => n.role === "point"), "точек присутствия"], [by(n => n.role === "hub"), "региональных узлов"],
+                 [topo.edges.length, "каналов на карте"], [by(n => n.version.startsWith("6")), "точек на RouterOS 6"]];
+  document.getElementById("facts").innerHTML = items.map(([v, t]) => `<div class="fact"><b>${v}</b><span>${t}</span></div>`).join("");
+}
+
+Promise.all([fetch("/api/topology").then(r => r.json()), fetch("/static/geo.json").then(r => r.json())]).then(([t, g]) => {
+  topo = t; geo = g; resize(); facts();
   const box = document.getElementById("scenarios");
-  for (const s of t.scenarios) {
-    const b = document.createElement("button");
-    b.textContent = s.title; b.onclick = () => send({ op: "scenario", key: s.key });
-    box.appendChild(b);
+  for (const s of t.scenarios.filter(s => s.key !== "demo")) {
+    const d = document.createElement("div");
+    d.className = "card"; d.dataset.title = s.title;
+    d.innerHTML = `<b>${s.title}</b><button>Запустить</button><p>${s.about}</p>`;
+    d.querySelector("button").onclick = () => send({ op: "scenario", key: s.key });
+    box.appendChild(d);
   }
   connect();
 });

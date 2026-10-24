@@ -55,6 +55,7 @@ class State:
         self.faults = {}            # id канала -> "cut" | "degraded"
         self.events = []            # [(время, уровень, текст)]
         self.scenario = None        # имя идущего сценария
+        self.hint = None            # на что смотреть на карте
 
     def event(self, text, level="info"):
         with self.lock:
@@ -120,7 +121,8 @@ def snapshot():
             edges.append({"id": e["id"], "up": up, "ab": round(tx), "ba": round(rx),
                           "fault": S.faults.get(e["id"])})
         events = [{"t": t, "level": lv, "text": tx} for t, lv, tx in S.events[-40:]]
-        return {"t": time.time(), "nodes": nodes, "edges": edges, "events": events, "scenario": S.scenario}
+        return {"t": time.time(), "nodes": nodes, "edges": edges, "events": events, "scenario": S.scenario,
+                "hint": S.hint}
 
 
 def watch_changes():
@@ -269,10 +271,11 @@ async def sc_link_cut():
 async def sc_link_degrade():
     h = "hub-msk"
     eid = edge_of(h, "up1")
-    S.event(f"Сценарий: канал {h} - core-1 деградирует: задержка 120 мс, потери 20%", "head")
+    core = EDGE_BY_ID[eid]["b"]
+    S.event(f"Сценарий: канал {h} - {core} деградирует: задержка 120 мс, потери 20%", "head")
     await asyncio.to_thread(netem, eid, "degraded")
     await wait(35)
-    S.event(f"Качество канала {h} - core-1 восстановлено")
+    S.event(f"Качество канала {h} - {core} восстановлено")
     await asyncio.to_thread(netem, eid, None)
     await wait(10)
 
@@ -332,26 +335,54 @@ async def sc_rollout():
     set_badge(pts, None)
 
 
+async def sc_demo():
+    """Показ для проверяющих: все сценарии подряд с паузами."""
+    keys = [k for k in SCENARIOS if k != "demo"]
+    for i, key in enumerate(keys, 1):
+        sc = SCENARIOS[key]
+        S.scenario, S.hint = f"Показ {i}/{len(keys)}: {sc['title']}", sc["hint"]
+        await sc["fn"]()
+        S.event(f"Сценарий «{sc['title']}» завершён", "head")
+        S.hint = "Пауза перед следующим сценарием: сеть работает в обычном режиме"
+        await wait(8)
+
+
+# title - кнопка, about - что происходит, hint - на что смотреть на карте во время сценария
 SCENARIOS = {
-    "link-cut": ("Обрыв основного канала точки", sc_link_cut),
-    "link-degrade": ("Деградация канала hub - ЦОД", sc_link_degrade),
-    "hub-down": ("Отказ регионального узла", sc_hub_down),
-    "core-down": ("Отказ ядра ЦОД core-1", sc_core_down),
-    "bad-config": ("Ошибка настройки и автооткат", sc_bad_config),
-    "rollout": ("Раскатка эталона волнами", sc_rollout),
+    "link-cut": {"title": "Обрыв основного канала точки", "fn": sc_link_cut,
+                 "about": "У точки ekb-01 пропадает канал до своего регионального узла.",
+                 "hint": "ekb-01 станет жёлтой, трафик пойдёт по резервному пунктиру через hub-msk"},
+    "link-degrade": {"title": "Деградация канала hub - ЦОД", "fn": sc_link_degrade,
+                     "about": "Канал hub-msk - ЦОД работает с задержкой 120 мс и потерями 20%.",
+                     "hint": "канал станет жёлтым, поток разреженным; маршрут не меняется - OSPF держит соседство"},
+    "hub-down": {"title": "Отказ регионального узла", "fn": sc_hub_down,
+                 "about": "Выключается hub-spb, точки Санкт-Петербурга теряют свой узел.",
+                 "hint": "точки spb уходят на резерв через hub-nsk, точки msk теряют только резерв"},
+    "core-down": {"title": "Отказ ядра ЦОД core-1", "fn": sc_core_down,
+                  "about": "Выключается core-1. Сервисы ЦОД есть на обоих ядрах.",
+                  "hint": "все потоки перетекают на core-2, ни одна точка не теряет ЦОД"},
+    "bad-config": {"title": "Ошибка настройки и автооткат", "fn": sc_bad_config,
+                   "about": "На kzn-01 применяется правило firewall, которое рвёт OSPF. Таймер на роутере откатывает его.",
+                   "hint": "kzn-01 краснеет и теряет оба канала, через 25 с правило откатывается само"},
+    "rollout": {"title": "Раскатка эталона волнами", "fn": sc_rollout,
+                "about": "Изменение применяется через API: сначала пилот (по точке в регионе), затем остальные.",
+                "hint": "кольцо у точки: серое - ждёт, жёлтое - применяется, зелёное - готово"},
+    "demo": {"title": "Показ: все сценарии подряд", "fn": sc_demo,
+             "about": "Шесть сценариев один за другим, около 6 минут. Удобно для записи видео.",
+             "hint": ""},
 }
 
 
 async def run_scenario(key):
-    title, fn = SCENARIOS[key]
-    S.scenario = title
+    sc = SCENARIOS[key]
+    S.scenario, S.hint = sc["title"], sc["hint"]
     try:
-        await fn()
+        await sc["fn"]()
     except Exception as e:
         S.event(f"Сценарий прерван: {type(e).__name__}: {e}", "bad")
     finally:
-        S.scenario = None
-        S.event(f"Сценарий «{title}» завершён", "head")
+        S.scenario, S.hint = None, None
+        S.event(f"Сценарий «{sc['title']}» завершён", "head")
 
 
 # ---------------------------------------------------------------- веб
@@ -360,10 +391,11 @@ async def index(_):
 
 
 async def topology(_):
-    slim = {"regions": TOPO["regions"],
-            "nodes": [{k: n[k] for k in ("name", "role", "region", "version", "model", "order")} for n in TOPO["nodes"]],
+    slim = {"regions": TOPO["regions"], "dc_city": TOPO["dc_city"],
+            "nodes": [{k: n[k] for k in ("name", "role", "region", "version", "model", "order", "loopback")}
+                      for n in TOPO["nodes"]],
             "edges": [{k: e[k] for k in ("id", "a", "b", "kind")} for e in EDGES],
-            "scenarios": [{"key": k, "title": t} for k, (t, _) in SCENARIOS.items()]}
+            "scenarios": [{"key": k, "title": s["title"], "about": s["about"]} for k, s in SCENARIOS.items()]}
     return web.json_response(slim)
 
 
