@@ -344,9 +344,16 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     networks: [mgmt]
 
+  ansible:
+    build: ./ansible
+    image: netstd/ansible
+    profiles: [tools]
+    volumes: [./ansible:/ansible, ./build:/build:ro]
+    networks: [mgmt]
+
 networks:
   mgmt:
-    ipam: {config: [{subnet: 172.30.0.0/22}]}
+    ipam: {config: [{subnet: 10.254.0.0/22}]}
   l-core-1-core-2: {ipam: {config: [{subnet: 198.18.0.0/24}]}}
   l-hub-ekb-core-1: {ipam: {config: [{subnet: 198.18.1.0/24}]}}
   l-hub-ekb-core-2: {ipam: {config: [{subnet: 198.18.2.0/24}]}}

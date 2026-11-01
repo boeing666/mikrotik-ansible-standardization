@@ -113,7 +113,11 @@ def compose(topo):
               "    env_file: [{path: .env, required: false}]",
               "    ports: ['8080:8080']", "    volumes:", "      - ./build:/build:ro",
               "      - /var/run/docker.sock:/var/run/docker.sock", "    networks: [mgmt]", "",
-              "networks:", "  mgmt:", "    ipam: {config: [{subnet: 172.30.0.0/22}]}"]
+              # плейбуки: docker compose run --rm ansible ansible-playbook playbooks/<имя>.yml
+              "  ansible:", "    build: ./ansible", "    image: netstd/ansible", "    profiles: [tools]",
+              "    volumes: [./ansible:/ansible, ./build:/build:ro]", "    networks: [mgmt]", "",
+              # сеть управления внутри 10.0.0.0/8, как у заказчика: эталон разрешает IP Services только из 10/8
+              "networks:", "  mgmt:", "    ipam: {config: [{subnet: 10.254.0.0/22}]}"]
     lines += [f"  {net['name']}: {{ipam: {{config: [{{subnet: {net['docker_subnet']}}}]}}}}" for net in topo["nets"]]
     lines += ["", "volumes:"] + [f"  {n['name']}:" for n in topo["nodes"]]
     return "\n".join(lines) + "\n"

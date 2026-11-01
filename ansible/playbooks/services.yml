@@ -1,0 +1,33 @@
+# Задача 4. Все службы в IP Services доступны только из 10.0.0.0/8.
+# Поле называется address в RouterOS 6 и в 7 до 7.21, available-from в новых 7.x:
+# плейбук берёт то, которое есть на роутере. Динамические записи (активные соединения,
+# btest, discover) не настраиваются и пропускаются.
+# Перед запуском убедитесь, что адрес управляющей машины входит в разрешённую сеть,
+# иначе доступ по API будет потерян.
+- name: Ограничение доступа к IP Services
+  hosts: all
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  tasks:
+    - name: Текущие службы
+      community.routeros.api:
+        path: ip service
+      register: svc
+
+    - name: Поле адреса в этой версии
+      ansible.builtin.set_fact:
+        addr_field: "{{ 'available-from' if (svc.msg | selectattr('available-from', 'defined') | list) else 'address' }}"
+        static: "{{ svc.msg | rejectattr('dynamic', 'defined') | list + svc.msg | selectattr('dynamic', 'defined') | rejectattr('dynamic') | list }}"
+
+    - name: Разрешить доступ только из {{ services_allowed_from }}
+      community.routeros.api:
+        path: ip service
+        update: ".id={{ item['.id'] }} {{ addr_field }}={{ services_allowed_from }}"
+      loop: "{{ static }}"
+      loop_control: {label: "{{ item.name }}"}
+      when: item[addr_field] | default('') != services_allowed_from
