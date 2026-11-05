@@ -65,7 +65,41 @@ docker compose exec lab python provision.py   # адреса, OSPF, трафик
 - `lab/provision.py`, `lab/ros.py` - начальная настройка через API RouterOS.
 - `lab/server.py` - сборщик, WebSocket и сценарии. Сценарии используют `tc netem` на портах контейнера и API RouterOS.
 - `lab/static/index.html` - страница: карта на canvas и панель сценариев.
+- `ansible/` - образ Ansible, инвентарь из топологии и плейбуки.
+- Сеть управления `10.254.0.0/22`. Она лежит внутри 10.0.0.0/8, поэтому ограничение IP Services из эталона не закрывает доступ стенду.
 - `lab/geo.py` - подготовка `lab/static/geo.json` (контур России и соседей из Natural Earth 1:50m).
+
+## Плейбуки Ansible
+
+Ansible запускается в контейнере (сервис `ansible` в compose). Модули `community.routeros` работают через API RouterOS. Инвентарь строится из `build/topology.json`, в нём есть группы:
+- `core`, `hub`, `point`;
+- `ros6`, `ros7`;
+- `pilot`: первая точка каждого региона;
+- `region_<код>`.
+
+```bash
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit pilot
+docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml
+docker compose run --rm ansible ansible-playbook playbooks/firmware.yml -e firmware_batch=5
+```
+
+| Плейбук | Что делает |
+|---|---|
+| `backup.yml` | Кладёт на роутер скрипт `backup-daily` (`backup-<имя>.backup` и `export-<имя>.rsc`) и запускает его из планировщика раз в сутки в 03:00. Отправки на почту нет. |
+| `firmware.yml` | Ставит канал stable и обновляет RouterOS с перезагрузкой, затем обновляет RouterBOARD и снова перезагружает. Роутеры идут волнами; если роутер не вернулся, обновление останавливается. Версии из `firmware_blocked_versions` не ставятся. |
+| `dns.yml` | Задаёт DNS-серверы 10.0.1.10 и 10.0.1.20. |
+| `services.yml` | Разрешает доступ ко всем IP Services только из 10.0.0.0/8. Название поля (`address` или `available-from`) плейбук берёт с роутера. |
+| `vlans.yml` | Создаёт бридж `BR-VLAN` и VLAN MGMT(100), SVN(2), Users_W_Corp(3), Users_W_Guest(4), PRN(5), VoIP(6). Шлюзы получают адреса `10.<site_octet>.<N>.1/24`. |
+| `snmp_enable.yml` | Включает SNMP v2c: сообщество только на чтение и только с 10.0.1.34, трапы на 10.0.1.34. |
+| `snmp_check.yml` | Проверяет SNMP без изменений и выводит список роутеров с отклонениями. |
+| `site.yml` | Запускает весь эталон, кроме прошивки. |
+
+Параметры собраны в `ansible/group_vars/all.yml`.
+
+Что проверено на стенде (RouterOS 7.25.1 и 6.49.18):
+- эталон применён к пилоту, повторный запуск ничего не меняет;
+- `snmp_check` находит 20 роутеров вне пилота;
+- обновление проверено так: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF.
 
 ## Пробная лицензия (60 дней)
 

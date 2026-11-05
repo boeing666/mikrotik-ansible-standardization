@@ -1,0 +1,88 @@
+# Задача 2. Канал обновлений stable, обновление RouterOS с перезагрузкой,
+# затем обновление прошивки RouterBOARD и ещё одна перезагрузка.
+# Идёт волнами (firmware_batch); если роутер не вернулся, следующие волны не запускаются.
+# CHR (виртуальный роутер) не имеет RouterBOARD: этот шаг на нём пропускается.
+- name: Обновление RouterOS и RouterBOARD
+  hosts: all
+  gather_facts: false
+  serial: "{{ firmware_batch | default('20%') }}"   # group_vars здесь ещё не загружены: менять через -e
+  max_fail_percentage: 0
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+      timeout: 60
+  tasks:
+    - name: Канал обновлений
+      community.routeros.api_modify:
+        path: system package update
+        data:
+          - {channel: "{{ firmware_channel }}"}
+
+    - name: Проверка обновлений
+      community.routeros.api:
+        path: system package update
+        cmd: check-for-updates
+      register: check
+      changed_when: false
+
+    - name: Версии
+      ansible.builtin.set_fact:
+        installed: "{{ (check.msg | last)['installed-version'] }}"
+        latest: "{{ (check.msg | last)['latest-version'] | default('') }}"
+
+    - name: Итог проверки
+      ansible.builtin.debug:
+        msg: "{{ installed }} -> {{ latest or 'нет данных' }}{{ ' (версия в списке запрещённых)' if latest in firmware_blocked_versions else '' }}"
+
+    - name: Обновление RouterOS
+      when: latest and latest != installed and latest not in firmware_blocked_versions
+      block:
+        - name: Установка и перезагрузка
+          community.routeros.api:
+            path: system package update
+            cmd: install
+          register: install
+          changed_when: true
+          failed_when: false    # роутер уходит в перезагрузку и закрывает соединение API
+
+        - name: Ожидание роутера на новой версии
+          community.routeros.api:
+            path: system resource
+          register: res
+          until: res is succeeded and res.msg[0].version.startswith(latest)
+          retries: "{{ firmware_boot_timeout // 15 }}"
+          delay: 15
+
+    - name: RouterBOARD
+      community.routeros.api:
+        path: system routerboard
+      register: rb
+      failed_when: false        # на CHR раздела нет
+
+    - name: Обновление RouterBOARD
+      when:
+        - rb.msg is defined and rb.msg is not string and rb.msg[0].routerboard | default(false) | bool
+        - rb.msg[0]['current-firmware'] != rb.msg[0]['upgrade-firmware']
+      block:
+        - name: Запись новой прошивки RouterBOARD
+          community.routeros.api:
+            path: system routerboard
+            cmd: upgrade
+          changed_when: true
+
+        - name: Перезагрузка
+          community.routeros.api:
+            path: system
+            cmd: reboot
+          failed_when: false
+
+        - name: Ожидание роутера с новой прошивкой
+          community.routeros.api:
+            path: system routerboard
+          register: rb2
+          until: rb2 is succeeded and rb2.msg[0]['current-firmware'] == rb2.msg[0]['upgrade-firmware']
+          retries: "{{ firmware_boot_timeout // 15 }}"
+          delay: 15

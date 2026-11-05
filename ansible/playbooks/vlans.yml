@@ -1,0 +1,57 @@
+# Задача 5. Бридж BR-VLAN и VLAN площадки с новой адресацией.
+# Имя VLAN - из столбца VLAN name, тег - из столбца № VLAN,
+# сеть 10.<site_octet>.<octet3>.0/24, шлюз .1 на роутере (например, SVN: 10.0.2.0/24, GW 10.0.2.1).
+# site_octet задаётся для площадки в инвентаре. Порты в бридж не добавляются: раскладка портов
+# своя на каждой площадке, её задаёт отдельный шаг после согласования.
+- name: Бридж и VLAN площадки
+  hosts: point
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  tasks:
+    - name: Бридж {{ vlan_bridge }}
+      community.routeros.api_modify:
+        path: interface bridge
+        data:
+          - {name: "{{ vlan_bridge }}"}
+        handle_absent_entries: ignore
+        handle_entries_content: ignore
+
+    - name: Интерфейсы VLAN
+      community.routeros.api_modify:
+        path: interface vlan
+        data: "{{ vlan_ifaces }}"
+        handle_absent_entries: ignore
+        handle_entries_content: ignore
+      vars:
+        vlan_ifaces: >-
+          [{% for v in vlans %}{"name": "{{ v.name }}", "vlan-id": {{ v.id }}, "interface": "{{ vlan_bridge }}"},{% endfor %}]
+
+    - name: Текущие адреса
+      community.routeros.api:
+        path: ip address
+      register: addrs
+
+    - name: Новые адреса шлюзов
+      community.routeros.api:
+        path: ip address
+        add: "address={{ want }} interface={{ item.name }}"
+      vars: &addr
+        want: "10.{{ site_octet }}.{{ item.octet3 }}.1/24"
+        cur: "{{ addrs.msg | selectattr('interface', 'equalto', item.name) | list }}"
+      when: not cur
+      loop: "{{ vlans }}"
+      loop_control: &label {label: "{{ item.name }} 10.{{ site_octet }}.{{ item.octet3 }}.1/24"}
+
+    - name: Исправление адресов шлюзов
+      community.routeros.api:
+        path: ip address
+        update: ".id={{ cur[0]['.id'] }} address={{ want }}"
+      vars: *addr
+      when: cur and cur[0].address != want
+      loop: "{{ vlans }}"
+      loop_control: *label

@@ -1,0 +1,55 @@
+# Задача 1. Скрипт бэкапа на роутере и запуск из планировщика раз в сутки.
+# Скрипт сохраняет двоичный бэкап (backup-<имя>.backup) и текстовую выгрузку (export-<имя>.rsc).
+# Отправка на почту по согласованию не делается: файлы забирает сервер бэкапов.
+- name: Ежедневный бэкап конфигурации
+  hosts: all
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  vars:
+    policy: ftp,read,write,policy,test,sensitive
+    source: >-
+      :local n [/system identity get name];
+      /system backup save name=("backup-" . $n) dont-encrypt=yes;
+      /export file=("export-" . $n)
+  tasks:
+    - name: Скрипт бэкапа
+      community.routeros.api_modify:
+        path: system script
+        data:
+          - {name: "{{ backup_script }}", policy: "{{ policy }}", source: "{{ source }}"}
+        handle_absent_entries: ignore
+        handle_entries_content: ignore
+
+    - name: Запуск раз в сутки
+      community.routeros.api_modify:
+        path: system scheduler
+        data:
+          - name: "{{ backup_script }}"
+            interval: 1d
+            start-time: "{{ backup_start_time }}"
+            on-event: "{{ backup_script }}"
+            policy: "{{ policy }}"
+        handle_absent_entries: ignore
+        handle_entries_content: ignore
+
+    - name: Проверочный запуск скрипта
+      community.routeros.api:
+        path: system script
+        cmd: "run number={{ backup_script }}"
+      changed_when: false
+      when: backup_test_run | default(true) | bool
+
+    - name: Файлы бэкапа
+      community.routeros.api:
+        path: file
+      register: files
+      until: >-
+        files.msg | map(attribute='name') | select('match', '.*(backup|export)-' ~ inventory_hostname) | list | length >= 2
+      retries: 30
+      delay: 4
+      when: backup_test_run | default(true) | bool

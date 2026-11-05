@@ -1,0 +1,8 @@
+# Эталон целиком (кроме обновления прошивки, оно запускается отдельно волнами):
+#   ansible-playbook playbooks/site.yml --limit pilot   # пилот
+#   ansible-playbook playbooks/site.yml                  # вся сеть
+- import_playbook: dns.yml
+- import_playbook: services.yml
+- import_playbook: snmp_enable.yml
+- import_playbook: backup.yml
+- import_playbook: vlans.yml

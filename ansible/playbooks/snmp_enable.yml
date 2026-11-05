@@ -1,0 +1,32 @@
+# Задача 6, плейбук 1 из 2. Включение SNMP v2c для сервера мониторинга 10.0.1.34:
+# сообщество только на чтение и только с адреса сервера, трапы на сервер.
+- name: Включение SNMP
+  hosts: all
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  tasks:
+    - name: Сообщество {{ snmp_community }} (чтение, только с {{ snmp_server }})
+      community.routeros.api_modify:
+        path: snmp community
+        data:
+          - name: "{{ snmp_community }}"
+            addresses: "{{ snmp_server }}/32"
+            read-access: true
+            write-access: false
+        handle_absent_entries: ignore
+        handle_entries_content: ignore
+
+    - name: SNMP включён, трапы v{{ snmp_version }} на {{ snmp_server }}
+      community.routeros.api_modify:
+        path: snmp
+        data:
+          - enabled: true
+            trap-version: "{{ snmp_version }}"
+            trap-target: "{{ snmp_server }}"
+            trap-community: "{{ snmp_community }}"
+        handle_entries_content: ignore

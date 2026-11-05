@@ -1,0 +1,60 @@
+# Задача 6, плейбук 2 из 2. Проверка SNMP без изменений на роутере.
+# Роутер с отклонением помечается как failed, в конце печатается сводка по всем роутерам.
+- name: Проверка SNMP
+  hosts: all
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  tasks:
+    - name: Настройки SNMP
+      community.routeros.api:
+        path: snmp
+      register: snmp
+
+    - name: Сообщества SNMP
+      community.routeros.api:
+        path: snmp community
+      register: comm
+
+    - name: Отклонения от эталона
+      ansible.builtin.set_fact:
+        snmp_problems: >-
+          {{ (['SNMP выключен'] if not s.enabled else [])
+           + (['трапы v' ~ s['trap-version'] ~ ', нужна v' ~ snmp_version] if s['trap-version'] | string != snmp_version | string else [])
+           + (['трапы не на ' ~ snmp_server] if snmp_server not in (s['trap-target'] | default('') | string) else [])
+           + (['нет сообщества ' ~ snmp_community ~ ' для ' ~ snmp_server] if not ok_comm else []) }}
+      vars:
+        s: "{{ snmp.msg[0] }}"
+        ok_comm: >-
+          {{ comm.msg | selectattr('name', 'equalto', snmp_community)
+             | selectattr('addresses', 'search', snmp_server ~ '(/32)?(,|$)') | rejectattr('disabled') | list | length > 0 }}
+
+    - name: SNMP соответствует эталону
+      ansible.builtin.assert:
+        that: snmp_problems | length == 0
+        fail_msg: "{{ snmp_problems | join('; ') }}"
+        success_msg: "ok"
+        quiet: true
+      ignore_errors: true
+
+- name: Сводка
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Роутеры с отклонениями
+      ansible.builtin.debug:
+        msg: >-
+          {{ groups['all'] | map('extract', hostvars) | selectattr('snmp_problems', 'defined')
+             | selectattr('snmp_problems') | map(attribute='inventory_hostname') | list
+             | default([], true) }}
+    - name: Итог
+      ansible.builtin.debug:
+        msg: >-
+          проверено {{ checked | length }}, с отклонениями {{ bad | length }}
+      vars:
+        checked: "{{ groups['all'] | map('extract', hostvars) | selectattr('snmp_problems', 'defined') | list }}"
+        bad: "{{ checked | selectattr('snmp_problems') | list }}"
