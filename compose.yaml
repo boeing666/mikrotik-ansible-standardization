@@ -348,6 +348,7 @@ services:
     build: ./ansible
     image: netstd/ansible
     profiles: [tools]
+    env_file: [{path: ./ansible/.env, required: false}]
     volumes: [./ansible:/ansible, ./build:/build:ro]
     networks: [mgmt]
 

@@ -80,12 +80,21 @@ Ansible запускается в контейнере (сервис `ansible` �
 ```bash
 docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit pilot
 docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml
-docker compose run --rm ansible ansible-playbook playbooks/firmware.yml -e firmware_batch=5
+docker compose run --rm ansible ansible-playbook playbooks/firmware.yml
+docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playbooks/backup.yml --limit ekb-01
 ```
+
+Все параметры задаются в `ansible/.env`: адреса, VLAN, SNMP, почта, канал и волна прошивки, учётная запись API. Образец со значениями по умолчанию лежит в `ansible/.env.example`, файл `.env` в git не попадает. Переменную из `.env` можно переопределить при запуске через `-e ИМЯ=значение` (как `BACKUP_TEST_RUN` выше).
+
+Отправка бэкапа на почту (Gmail):
+1. В аккаунте Google включить двухэтапную аутентификацию.
+2. Создать пароль приложения: «Пароли приложений» в настройках безопасности.
+3. Вписать в `ansible/.env` `SMTP_USER` (адрес Gmail) и `SMTP_PASSWORD` (пароль приложения из 16 букв без пробелов); адрес получателя задаёт `BACKUP_EMAIL_TO`.
+4. Запустить `backup.yml`, для проверки с `BACKUP_TEST_RUN=true` на одном роутере. Плейбук ждёт статус отправки и показывает ошибку из журнала роутера.
 
 | Плейбук | Что делает |
 |---|---|
-| `backup.yml` | Кладёт на роутер скрипт `backup-daily` (`backup-<имя>.backup` и `export-<имя>.rsc`) и запускает его из планировщика раз в сутки в 03:00. Отправки на почту нет. |
+| `backup.yml` | Кладёт на роутер скрипт `backup-daily` (`backup-<имя>.backup` и `export-<имя>.rsc`) и запускает его из планировщика раз в сутки в 03:00. Оба файла уходят письмом на `BACKUP_EMAIL_TO`. В v6 SMTP-сервер задаётся только IP-адресом, поэтому скрипт резолвит имя при каждом запуске. |
 | `firmware.yml` | Ставит канал stable и обновляет RouterOS с перезагрузкой, затем обновляет RouterBOARD и снова перезагружает. Роутеры идут волнами; если роутер не вернулся, обновление останавливается. Версии из `firmware_blocked_versions` не ставятся. |
 | `dns.yml` | Задаёт DNS-серверы 10.0.1.10 и 10.0.1.20. |
 | `services.yml` | Разрешает доступ ко всем IP Services только из 10.0.0.0/8. Название поля (`address` или `available-from`) плейбук берёт с роутера. |
@@ -94,10 +103,9 @@ docker compose run --rm ansible ansible-playbook playbooks/firmware.yml -e firmw
 | `snmp_check.yml` | Проверяет SNMP без изменений и выводит список роутеров с отклонениями. |
 | `site.yml` | Запускает весь эталон, кроме прошивки. |
 
-Параметры собраны в `ansible/group_vars/all.yml`.
-
 Что проверено на стенде (RouterOS 7.25.1 и 6.49.18):
 - эталон применён к пилоту, повторный запуск ничего не меняет;
+- отправка проверена на тестовом SMTP-сервере: письма от v6 и v7 пришли с обоими вложениями. С Gmail не проверялась, нужен пароль приложения;
 - `snmp_check` находит 20 роутеров вне пилота;
 - обновление проверено так: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF.
 

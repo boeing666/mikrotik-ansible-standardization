@@ -1,44 +1,47 @@
-# Общие параметры эталона. Модули community.routeros выполняются на управляющей машине
-# и подключаются к роутеру по API, поэтому соединение local.
+# Параметры эталона. Каждый можно задать переменной окружения из ansible/.env (образец: .env.example);
+# если переменная пустая, берётся значение по умолчанию, записанное здесь.
+# Модули community.routeros выполняются на управляющей машине и подключаются к роутеру по API.
 ansible_connection: local
 
-# Учётная запись API. На стенде заводская admin без пароля;
-# на сети заказчика пароль хранится в ansible-vault (ros_password в group_vars/all/vault.yml).
-ros_user: admin
-ros_password: ""
-ros_api_port: 8728
+# Доступ к роутерам по API. На стенде заводская admin без пароля.
+ros_user: "{{ lookup('env', 'ROS_USER') or 'admin' }}"
+ros_password: "{{ lookup('env', 'ROS_PASSWORD') }}"
+ros_api_port: "{{ lookup('env', 'ROS_API_PORT') or 8728 }}"
 
-# Задача 2: обновление прошивки
-firmware_channel: stable
-# размер волны (сколько роутеров обновлять одновременно) задаётся при запуске: -e firmware_batch=5, по умолчанию 20%
-firmware_boot_timeout: 900     # с, ожидание роутера после перезагрузки
-# версии, на которые не обновлять (известные проблемные релизы).
-# Стенд: CHR 6.49.23 в QEMU теряет настройку после перезагрузки, на железе этой проблемы нет.
-firmware_blocked_versions: ["6.49.23"]
-
-# Задача 3: DNS
-dns_servers: [10.0.1.10, 10.0.1.20]
-
-# Задача 4: доступ к IP Services
-services_allowed_from: 10.0.0.0/8
-
-# Задача 5: бридж и VLAN площадки. Сеть VLAN: 10.<site_octet>.<octet3>.0/24, шлюз .1
-# site_octet задаётся для каждой площадки в инвентаре (в примере задания 0: SVN = 10.0.2.0/24).
-vlan_bridge: BR-VLAN
-vlans:
-  - {id: 100, name: MGMT, octet3: 0}
-  - {id: 2, name: SVN, octet3: 2}
-  - {id: 3, name: Users_W_Corp, octet3: 3}
-  - {id: 4, name: Users_W_Guest, octet3: 4}
-  - {id: 5, name: PRN, octet3: 5}
-  - {id: 6, name: VoIP, octet3: 6}
-# 10.<site>.1.0/24 и 10.<site>.7.0/24 в таблице без имени VLAN: резерв, не создаются
-
-# Задача 1: ежедневный бэкап конфигурации на роутере
+# 1. Бэкап: скрипт на роутере, запуск раз в сутки, отправка на почту (если задан адрес)
 backup_script: backup-daily
-backup_start_time: "03:00:00"
+backup_start_time: "{{ lookup('env', 'BACKUP_START_TIME') or '03:00:00' }}"
+backup_password: "{{ lookup('env', 'BACKUP_PASSWORD') }}"
+backup_email_to: "{{ lookup('env', 'BACKUP_EMAIL_TO') }}"
+backup_test_run: "{{ (lookup('env', 'BACKUP_TEST_RUN') or 'false') | bool }}"
+smtp_server: "{{ lookup('env', 'SMTP_SERVER') or 'smtp.gmail.com' }}"
+smtp_port: "{{ lookup('env', 'SMTP_PORT') or 587 }}"
+smtp_tls: "{{ lookup('env', 'SMTP_TLS') or 'starttls' }}"
+smtp_user: "{{ lookup('env', 'SMTP_USER') }}"
+smtp_password: "{{ lookup('env', 'SMTP_PASSWORD') }}"
+smtp_from: "{{ lookup('env', 'SMTP_FROM') or smtp_user }}"
 
-# Задача 6: SNMP v2c
-snmp_server: 10.0.1.34
-snmp_version: 2
-snmp_community: netstd-ro      # на сети заказчика: из ansible-vault
+# 2. Прошивка. Размер волны (FIRMWARE_BATCH) читается в самом плейбуке.
+firmware_channel: "{{ lookup('env', 'FIRMWARE_CHANNEL') or 'stable' }}"
+firmware_boot_timeout: 900     # с, ожидание роутера после перезагрузки
+# версии, на которые не обновлять. Стенд: CHR 6.49.23 в QEMU теряет настройку после перезагрузки.
+firmware_blocked_versions: "{{ (lookup('env', 'FIRMWARE_BLOCKED_VERSIONS') or '6.49.23').split(',') }}"
+
+# 3. DNS
+dns_servers: "{{ (lookup('env', 'DNS_SERVERS') or '10.0.1.10,10.0.1.20').split(',') }}"
+
+# 4. IP Services
+services_allowed_from: "{{ lookup('env', 'SERVICES_ALLOWED_FROM') or '10.0.0.0/8' }}"
+
+# 5. Бридж и VLAN. Сеть VLAN: 10.<site_octet>.<octet3>.0/24, шлюз .1.
+# site_octet - из инвентаря или VLAN_SITE_OCTET. Строки таблицы без имени (10.x.1 и 10.x.7) не создаются.
+vlan_bridge: "{{ lookup('env', 'VLAN_BRIDGE') or 'BR-VLAN' }}"
+vlans: >-
+  [{% for v in (lookup('env', 'VLANS') or '100:MGMT:0,2:SVN:2,3:Users_W_Corp:3,4:Users_W_Guest:4,5:PRN:5,6:VoIP:6').split(',') %}
+  {% set p = v.strip().split(':') %}{"id": {{ p[0] }}, "name": "{{ p[1] }}", "octet3": {{ p[2] }}},{% endfor %}]
+vlan_site_octet: "{{ lookup('env', 'VLAN_SITE_OCTET') }}"
+
+# 6. SNMP v2c
+snmp_server: "{{ lookup('env', 'SNMP_SERVER') or '10.0.1.34' }}"
+snmp_version: "{{ lookup('env', 'SNMP_VERSION') or 2 }}"
+snmp_community: "{{ lookup('env', 'SNMP_COMMUNITY') or 'netstd-ro' }}"

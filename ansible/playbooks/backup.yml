@@ -1,6 +1,7 @@
-# Задача 1. Скрипт бэкапа на роутере и запуск из планировщика раз в сутки.
-# Скрипт сохраняет двоичный бэкап (backup-<имя>.backup) и текстовую выгрузку (export-<имя>.rsc).
-# Отправка на почту по согласованию не делается: файлы забирает сервер бэкапов.
+# Задача 1. Скрипт бэкапа на роутере, запуск из планировщика раз в сутки и отправка на почту.
+# Скрипт сохраняет двоичный бэкап (backup-<имя>.backup) и текстовую выгрузку (export-<имя>.rsc)
+# и, если задан BACKUP_EMAIL_TO, отправляет оба файла письмом через SMTP из SMTP_*.
+# Проверка сразу после настройки: BACKUP_TEST_RUN=true (или -e backup_test_run=true) и --limit на пару роутеров.
 - name: Ежедневный бэкап конфигурации
   hosts: all
   gather_facts: false
@@ -12,11 +13,51 @@
       port: "{{ ros_api_port }}"
   vars:
     policy: ftp,read,write,policy,test,sensitive
-    source: >-
-      :local n [/system identity get name];
-      /system backup save name=("backup-" . $n) dont-encrypt=yes;
-      /export file=("export-" . $n)
+    v6: "{{ ros.msg[0].version.startswith('6') }}"
+    smtp_is_ip: "{{ smtp_server is match('^[0-9.]+$') }}"
+    script_lines:
+      - ':local n [/system identity get name]'
+      - >-
+        /system backup save name=("backup-" . $n)
+        {{ 'password="' ~ backup_password ~ '"' if backup_password else 'dont-encrypt=yes' }}
+      - '/export file=("export-" . $n)'
+      - "{{ ':delay 5s' if backup_email_to else '' }}"
+      # в v6 SMTP-сервер задаётся только IP-адресом: имя резолвится при каждом запуске
+      - "{{ '/tool e-mail set address=[:resolve \"' ~ smtp_server ~ '\"]' if backup_email_to and v6 and not smtp_is_ip else '' }}"
+      - >-
+        {{ ('/tool e-mail send to="' ~ backup_email_to ~ '" subject=("RouterOS backup " . $n)'
+            ~ ' body=("Daily backup and export of " . $n)'
+            ~ ' file=("backup-" . $n . ".backup,export-" . $n . ".rsc")') if backup_email_to else '' }}
+    source: "{{ script_lines | map('trim') | select | join('; ') }}"
   tasks:
+    - name: Версия RouterOS
+      community.routeros.api:
+        path: system resource
+      register: ros
+
+    - name: Почта для отправки бэкапа (RouterOS 7)
+      community.routeros.api_modify:
+        path: tool e-mail
+        # данные одним выражением: так порт остаётся числом, а yes/no логическими, как их отдаёт роутер,
+        # и повторный запуск не считается изменением
+        data: >-
+          {{ [{'server': smtp_server, 'port': smtp_port | int,
+               'tls': {'yes': true, 'no': false}.get(smtp_tls, smtp_tls),
+               'user': smtp_user, 'password': smtp_password, 'from': smtp_from}] }}
+      when: backup_email_to and not v6
+      no_log: "{{ smtp_password | length > 0 }}"
+
+    - name: Почта для отправки бэкапа (RouterOS 6)
+      community.routeros.api_modify:
+        path: tool e-mail
+        data: >-
+          {{ [{'port': smtp_port | int,
+               'start-tls': {'starttls': true, 'yes': 'tls-only'}.get(smtp_tls, false),
+               'user': smtp_user, 'password': smtp_password, 'from': smtp_from}
+              | combine({'address': smtp_server} if smtp_is_ip else {})] }}
+      when: backup_email_to and v6
+      no_log: "{{ smtp_password | length > 0 }}"
+
     - name: Скрипт бэкапа
       community.routeros.api_modify:
         path: system script
@@ -37,19 +78,46 @@
         handle_absent_entries: ignore
         handle_entries_content: ignore
 
-    - name: Проверочный запуск скрипта
-      community.routeros.api:
-        path: system script
-        cmd: "run number={{ backup_script }}"
-      changed_when: false
-      when: backup_test_run | default(true) | bool
+    - name: Проверочный запуск
+      when: backup_test_run | bool
+      block:
+        - name: Запуск скрипта
+          community.routeros.api:
+            path: system script
+            cmd: "run number={{ backup_script }}"
+          failed_when: false      # ошибку отправки показывает проверка ниже, с текстом из журнала
 
-    - name: Файлы бэкапа
-      community.routeros.api:
-        path: file
-      register: files
-      until: >-
-        files.msg | map(attribute='name') | select('match', '.*(backup|export)-' ~ inventory_hostname) | list | length >= 2
-      retries: 30
-      delay: 4
-      when: backup_test_run | default(true) | bool
+        - name: Файлы бэкапа
+          community.routeros.api:
+            path: file
+          register: files
+          until: >-
+            files.msg | map(attribute='name') | select('match', '.*(backup|export)-' ~ inventory_hostname) | list | length >= 2
+          retries: 30
+          delay: 4
+
+        - name: Статус отправки письма
+          community.routeros.api:
+            path: tool e-mail
+          register: mail
+          until: mail.msg[0]['last-status'] | default('') == 'succeeded'
+          retries: 15
+          delay: 4
+          failed_when: false
+          no_log: true
+          when: backup_email_to | length > 0
+
+        - name: Ошибки почты в журнале роутера
+          community.routeros.api:
+            path: log
+          register: log
+          when: backup_email_to | length > 0 and mail.msg[0]['last-status'] | default('') != 'succeeded'
+
+        - name: Письмо отправлено на {{ backup_email_to }}
+          ansible.builtin.assert:
+            that: mail.msg[0]['last-status'] | default('') == 'succeeded'
+            fail_msg: >-
+              статус {{ mail.msg[0]['last-status'] | default('?') }}:
+              {{ log.msg | default([]) | selectattr('topics', 'search', 'e-mail') | map(attribute='message') | list | last | default('') }}
+            quiet: true
+          when: backup_email_to | length > 0

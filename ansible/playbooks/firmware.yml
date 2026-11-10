@@ -5,7 +5,7 @@
 - name: Обновление RouterOS и RouterBOARD
   hosts: all
   gather_facts: false
-  serial: "{{ firmware_batch | default('20%') }}"   # group_vars здесь ещё не загружены: менять через -e
+  serial: "{{ firmware_batch | default(lookup('env', 'FIRMWARE_BATCH') or '20%') }}"   # FIRMWARE_BATCH или -e firmware_batch=
   max_fail_percentage: 0
   module_defaults:
     group/community.routeros.api:

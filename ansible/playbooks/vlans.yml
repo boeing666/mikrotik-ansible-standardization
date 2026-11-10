@@ -1,11 +1,13 @@
 # Задача 5. Бридж BR-VLAN и VLAN площадки с новой адресацией.
 # Имя VLAN - из столбца VLAN name, тег - из столбца № VLAN,
 # сеть 10.<site_octet>.<octet3>.0/24, шлюз .1 на роутере (например, SVN: 10.0.2.0/24, GW 10.0.2.1).
-# site_octet задаётся для площадки в инвентаре. Порты в бридж не добавляются: раскладка портов
-# своя на каждой площадке, её задаёт отдельный шаг после согласования.
+# site_octet задаётся для площадки в инвентаре или VLAN_SITE_OCTET. Порты в бридж не добавляются:
+# раскладка портов своя на каждой площадке, её задаёт отдельный шаг после согласования.
 - name: Бридж и VLAN площадки
   hosts: point
   gather_facts: false
+  vars:
+    octet: "{{ vlan_site_octet or site_octet }}"
   module_defaults:
     group/community.routeros.api:
       hostname: "{{ ansible_host }}"
@@ -41,11 +43,11 @@
         path: ip address
         add: "address={{ want }} interface={{ item.name }}"
       vars: &addr
-        want: "10.{{ site_octet }}.{{ item.octet3 }}.1/24"
+        want: "10.{{ octet }}.{{ item.octet3 }}.1/24"
         cur: "{{ addrs.msg | selectattr('interface', 'equalto', item.name) | list }}"
       when: not cur
       loop: "{{ vlans }}"
-      loop_control: &label {label: "{{ item.name }} 10.{{ site_octet }}.{{ item.octet3 }}.1/24"}
+      loop_control: &label {label: "{{ item.name }} 10.{{ octet }}.{{ item.octet3 }}.1/24"}
 
     - name: Исправление адресов шлюзов
       community.routeros.api:

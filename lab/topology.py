@@ -115,6 +115,7 @@ def compose(topo):
               "      - /var/run/docker.sock:/var/run/docker.sock", "    networks: [mgmt]", "",
               # плейбуки: docker compose run --rm ansible ansible-playbook playbooks/<имя>.yml
               "  ansible:", "    build: ./ansible", "    image: netstd/ansible", "    profiles: [tools]",
+              "    env_file: [{path: ./ansible/.env, required: false}]",
               "    volumes: [./ansible:/ansible, ./build:/build:ro]", "    networks: [mgmt]", "",
               # сеть управления внутри 10.0.0.0/8, как у заказчика: эталон разрешает IP Services только из 10/8
               "networks:", "  mgmt:", "    ipam: {config: [{subnet: 10.254.0.0/22}]}"]
