@@ -186,7 +186,8 @@ def node_power(name, on):
     и роутер перезагружается ещё на 1-2 минуты.
     """
     c = container(name)
-    devs = ["eth0"] + [d for i in NODES[name]["ifaces"] for d in (i["dev"], "tap" + i["dev"][1:])]
+    # noc0 - сеть мониторинга: при отказе узла его должен потерять и Zabbix
+    devs = ["eth0", "noc0"] + [d for i in NODES[name]["ifaces"] for d in (i["dev"], "tap" + i["dev"][1:])]
     for dev in devs:
         c.exec_run(["tc", "qdisc", "del", "dev", dev, "root"])
         if not on:

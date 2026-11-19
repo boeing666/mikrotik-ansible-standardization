@@ -26,6 +26,11 @@ CITY = {"ekb": (56.84, 60.61), "msk": (55.76, 37.62), "spb": (59.94, 30.34), "ns
 V7, V6 = "7.25.1", "6.49.18"
 MODELS = {"hEX": 5, "RB4011": 10, "CCR2004": 12, "CCR2116": 16}   # число портов модели
 
+# Сеть мониторинга (NOC): сервер Zabbix на 10.0.1.34, как в задании заказчика. Роутер ходит в неё
+# с ether1 через NAT QEMU, Zabbix опрашивает роутер по адресу контейнера в этой сети (порт 161 проброшен).
+NOC_PREFIX = "10.0.1"
+ZABBIX_VERSION = "alpine-7.0.32"
+
 # стоимость OSPF: основной путь точки через свой hub и core-1, резервные дороже
 COST = {"core": 100, "up1": 10, "up2": 20, "primary": 10, "backup": 50}
 
@@ -85,8 +90,9 @@ def build(points_per_region):
             attach(p, back, f"10.{150 + r}.0.{10 + i}/24", COST["backup"], priority=0)
             seq += 1
 
-    for n in nodes:
+    for k, n in enumerate(nodes):
         n["extra_nics"] = max(0, MODELS[n["model"]] - 1 - len(n["ifaces"]))
+        n["noc_ip"] = f"{NOC_PREFIX}.{100 + k}"     # адрес в сети мониторинга, его опрашивает Zabbix
     for k, net in enumerate(nets):
         net["docker_subnet"] = f"198.18.{k}.0/24"
     # трафик точек делится на их число: суммарная нагрузка на ядра (эмуляция без KVM) не зависит от размера сети
@@ -107,8 +113,27 @@ def compose(topo):
         lines += [f"  {n['name']}:", "    <<: *chr", f"    image: netstd/chr:{n['version']}",
                   f"    hostname: {n['name']}", f"    environment: {{EXTRA_NICS: {n['extra_nics']}, SMP: {smp}}}",
                   f"    volumes: [{n['name']}:/data]", "    networks:",
-                  "      mgmt: {interface_name: eth0, gw_priority: 1}"]
+                  "      mgmt: {interface_name: eth0, gw_priority: 1}",
+                  f"      noc: {{interface_name: noc0, ipv4_address: {n['noc_ip']}}}"]
         lines += [f"      {i['net']}: {{interface_name: {i['dev']}}}" for i in n["ifaces"]]
+    pg = "{POSTGRES_USER: zabbix, POSTGRES_PASSWORD: zabbix, POSTGRES_DB: zabbix"
+    lines += ["", "  # мониторинг: Zabbix 7.0 LTS, сервер на адресе из задания, веб http://localhost:8081 (Admin / zabbix)",
+              "  zabbix-db:", "    image: postgres:16-alpine", "    restart: unless-stopped",
+              f"    environment: {pg}}}", "    volumes: [zabbix-db:/var/lib/postgresql/data]",
+              f"    networks: {{noc: {{ipv4_address: {NOC_PREFIX}.2}}}}", "",
+              "  zabbix-server:", f"    image: zabbix/zabbix-server-pgsql:{ZABBIX_VERSION}", "    restart: unless-stopped",
+              f"    environment: {pg}, DB_SERVER_HOST: zabbix-db, ZBX_ENABLE_SNMP_TRAPS: 'true'}}",
+              "    # приёмник трапов живёт в сети этого контейнера и слушает стандартный порт 162 без root",
+              "    sysctls: {net.ipv4.ip_unprivileged_port_start: 0}",
+              "    volumes: [zabbix-traps:/var/lib/zabbix/snmptraps]", "    depends_on: [zabbix-db]",
+              f"    networks: {{noc: {{ipv4_address: {NOC_PREFIX}.34}}}}", "",
+              "  zabbix-traps:", f"    image: zabbix/zabbix-snmptraps:{ZABBIX_VERSION}", "    restart: unless-stopped",
+              "    network_mode: service:zabbix-server", "    depends_on: [zabbix-server]",
+              "    volumes: [zabbix-traps:/var/lib/zabbix/snmptraps, ./zabbix/snmptrapd.conf:/etc/snmp/snmptrapd.conf:ro]", "",
+              "  zabbix-web:", f"    image: zabbix/zabbix-web-nginx-pgsql:{ZABBIX_VERSION}", "    restart: unless-stopped",
+              f"    environment: {pg}, DB_SERVER_HOST: zabbix-db, ZBX_SERVER_HOST: zabbix-server, PHP_TZ: Asia/Yekaterinburg}}",
+              "    ports: ['8081:8080']", "    depends_on: [zabbix-server]",
+              f"    networks: {{noc: {{ipv4_address: {NOC_PREFIX}.3}}, mgmt: {{}}}}"]
     lines += ["", "  lab:", "    build: ./lab", "    image: netstd/lab", "    restart: unless-stopped",
               "    env_file: [{path: .env, required: false}]",
               "    ports: ['8080:8080']", "    volumes:", "      - ./build:/build:ro",
@@ -116,11 +141,13 @@ def compose(topo):
               # плейбуки: docker compose run --rm ansible ansible-playbook playbooks/<имя>.yml
               "  ansible:", "    build: ./ansible", "    image: netstd/ansible", "    profiles: [tools]",
               "    env_file: [{path: ./ansible/.env, required: false}]",
-              "    volumes: [./ansible:/ansible, ./build:/build:ro]", "    networks: [mgmt]", "",
+              "    volumes: [./ansible:/ansible, ./build:/build:ro]", "    networks: [mgmt, noc]", "",
               # сеть управления внутри 10.0.0.0/8, как у заказчика: эталон разрешает IP Services только из 10/8
-              "networks:", "  mgmt:", "    ipam: {config: [{subnet: 10.254.0.0/22}]}"]
+              "networks:", "  mgmt:", "    ipam: {config: [{subnet: 10.254.0.0/22}]}",
+              # динамические адреса только из .16-.31: остальные заняты постоянными (Zabbix, роутеры)
+              "  noc:", f"    ipam: {{config: [{{subnet: {NOC_PREFIX}.0/24, ip_range: {NOC_PREFIX}.16/28}}]}}"]
     lines += [f"  {net['name']}: {{ipam: {{config: [{{subnet: {net['docker_subnet']}}}]}}}}" for net in topo["nets"]]
-    lines += ["", "volumes:"] + [f"  {n['name']}:" for n in topo["nodes"]]
+    lines += ["", "volumes:", "  zabbix-db:", "  zabbix-traps:"] + [f"  {n['name']}:" for n in topo["nodes"]]
     return "\n".join(lines) + "\n"
 
 

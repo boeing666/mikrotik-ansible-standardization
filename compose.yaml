@@ -16,6 +16,7 @@ services:
     volumes: [core-1:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.100}
       l-core-1-core-2: {interface_name: d1}
       l-hub-ekb-core-1: {interface_name: d2}
       l-hub-msk-core-1: {interface_name: d3}
@@ -34,6 +35,7 @@ services:
     volumes: [core-2:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.101}
       l-core-1-core-2: {interface_name: d1}
       l-hub-ekb-core-2: {interface_name: d2}
       l-hub-msk-core-2: {interface_name: d3}
@@ -52,6 +54,7 @@ services:
     volumes: [hub-ekb:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.102}
       l-hub-ekb-core-1: {interface_name: d1}
       l-hub-ekb-core-2: {interface_name: d2}
       s-ekb-a: {interface_name: d3}
@@ -64,6 +67,7 @@ services:
     volumes: [hub-msk:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.103}
       l-hub-msk-core-2: {interface_name: d1}
       l-hub-msk-core-1: {interface_name: d2}
       s-ekb-b: {interface_name: d3}
@@ -76,6 +80,7 @@ services:
     volumes: [hub-spb:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.104}
       l-hub-spb-core-1: {interface_name: d1}
       l-hub-spb-core-2: {interface_name: d2}
       s-msk-b: {interface_name: d3}
@@ -88,6 +93,7 @@ services:
     volumes: [hub-nsk:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.105}
       l-hub-nsk-core-2: {interface_name: d1}
       l-hub-nsk-core-1: {interface_name: d2}
       s-spb-b: {interface_name: d3}
@@ -100,6 +106,7 @@ services:
     volumes: [hub-kzn:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.106}
       l-hub-kzn-core-1: {interface_name: d1}
       l-hub-kzn-core-2: {interface_name: d2}
       s-nsk-b: {interface_name: d3}
@@ -112,6 +119,7 @@ services:
     volumes: [hub-nnv:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.107}
       l-hub-nnv-core-2: {interface_name: d1}
       l-hub-nnv-core-1: {interface_name: d2}
       s-kzn-b: {interface_name: d3}
@@ -124,6 +132,7 @@ services:
     volumes: [hub-sam:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.108}
       l-hub-sam-core-1: {interface_name: d1}
       l-hub-sam-core-2: {interface_name: d2}
       s-nnv-b: {interface_name: d3}
@@ -136,6 +145,7 @@ services:
     volumes: [hub-prm:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.109}
       l-hub-prm-core-2: {interface_name: d1}
       l-hub-prm-core-1: {interface_name: d2}
       s-sam-b: {interface_name: d3}
@@ -148,6 +158,7 @@ services:
     volumes: [hub-chl:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.110}
       l-hub-chl-core-1: {interface_name: d1}
       l-hub-chl-core-2: {interface_name: d2}
       s-prm-b: {interface_name: d3}
@@ -160,6 +171,7 @@ services:
     volumes: [ekb-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.111}
       s-ekb-a: {interface_name: d1}
       s-ekb-b: {interface_name: d2}
   ekb-02:
@@ -170,6 +182,7 @@ services:
     volumes: [ekb-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.112}
       s-ekb-a: {interface_name: d1}
       s-ekb-b: {interface_name: d2}
   msk-01:
@@ -180,6 +193,7 @@ services:
     volumes: [msk-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.113}
       s-msk-a: {interface_name: d1}
       s-msk-b: {interface_name: d2}
   msk-02:
@@ -190,6 +204,7 @@ services:
     volumes: [msk-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.114}
       s-msk-a: {interface_name: d1}
       s-msk-b: {interface_name: d2}
   spb-01:
@@ -200,6 +215,7 @@ services:
     volumes: [spb-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.115}
       s-spb-a: {interface_name: d1}
       s-spb-b: {interface_name: d2}
   spb-02:
@@ -210,6 +226,7 @@ services:
     volumes: [spb-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.116}
       s-spb-a: {interface_name: d1}
       s-spb-b: {interface_name: d2}
   nsk-01:
@@ -220,6 +237,7 @@ services:
     volumes: [nsk-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.117}
       s-nsk-a: {interface_name: d1}
       s-nsk-b: {interface_name: d2}
   nsk-02:
@@ -230,6 +248,7 @@ services:
     volumes: [nsk-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.118}
       s-nsk-a: {interface_name: d1}
       s-nsk-b: {interface_name: d2}
   kzn-01:
@@ -240,6 +259,7 @@ services:
     volumes: [kzn-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.119}
       s-kzn-a: {interface_name: d1}
       s-kzn-b: {interface_name: d2}
   kzn-02:
@@ -250,6 +270,7 @@ services:
     volumes: [kzn-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.120}
       s-kzn-a: {interface_name: d1}
       s-kzn-b: {interface_name: d2}
   nnv-01:
@@ -260,6 +281,7 @@ services:
     volumes: [nnv-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.121}
       s-nnv-a: {interface_name: d1}
       s-nnv-b: {interface_name: d2}
   nnv-02:
@@ -270,6 +292,7 @@ services:
     volumes: [nnv-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.122}
       s-nnv-a: {interface_name: d1}
       s-nnv-b: {interface_name: d2}
   sam-01:
@@ -280,6 +303,7 @@ services:
     volumes: [sam-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.123}
       s-sam-a: {interface_name: d1}
       s-sam-b: {interface_name: d2}
   sam-02:
@@ -290,6 +314,7 @@ services:
     volumes: [sam-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.124}
       s-sam-a: {interface_name: d1}
       s-sam-b: {interface_name: d2}
   prm-01:
@@ -300,6 +325,7 @@ services:
     volumes: [prm-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.125}
       s-prm-a: {interface_name: d1}
       s-prm-b: {interface_name: d2}
   prm-02:
@@ -310,6 +336,7 @@ services:
     volumes: [prm-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.126}
       s-prm-a: {interface_name: d1}
       s-prm-b: {interface_name: d2}
   chl-01:
@@ -320,6 +347,7 @@ services:
     volumes: [chl-01:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.127}
       s-chl-a: {interface_name: d1}
       s-chl-b: {interface_name: d2}
   chl-02:
@@ -330,8 +358,42 @@ services:
     volumes: [chl-02:/data]
     networks:
       mgmt: {interface_name: eth0, gw_priority: 1}
+      noc: {interface_name: noc0, ipv4_address: 10.0.1.128}
       s-chl-a: {interface_name: d1}
       s-chl-b: {interface_name: d2}
+
+  # мониторинг: Zabbix 7.0 LTS, сервер на адресе из задания, веб http://localhost:8081 (Admin / zabbix)
+  zabbix-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: {POSTGRES_USER: zabbix, POSTGRES_PASSWORD: zabbix, POSTGRES_DB: zabbix}
+    volumes: [zabbix-db:/var/lib/postgresql/data]
+    networks: {noc: {ipv4_address: 10.0.1.2}}
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0.32
+    restart: unless-stopped
+    environment: {POSTGRES_USER: zabbix, POSTGRES_PASSWORD: zabbix, POSTGRES_DB: zabbix, DB_SERVER_HOST: zabbix-db, ZBX_ENABLE_SNMP_TRAPS: 'true'}
+    # приёмник трапов живёт в сети этого контейнера и слушает стандартный порт 162 без root
+    sysctls: {net.ipv4.ip_unprivileged_port_start: 0}
+    volumes: [zabbix-traps:/var/lib/zabbix/snmptraps]
+    depends_on: [zabbix-db]
+    networks: {noc: {ipv4_address: 10.0.1.34}}
+
+  zabbix-traps:
+    image: zabbix/zabbix-snmptraps:alpine-7.0.32
+    restart: unless-stopped
+    network_mode: service:zabbix-server
+    depends_on: [zabbix-server]
+    volumes: [zabbix-traps:/var/lib/zabbix/snmptraps, ./zabbix/snmptrapd.conf:/etc/snmp/snmptrapd.conf:ro]
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0.32
+    restart: unless-stopped
+    environment: {POSTGRES_USER: zabbix, POSTGRES_PASSWORD: zabbix, POSTGRES_DB: zabbix, DB_SERVER_HOST: zabbix-db, ZBX_SERVER_HOST: zabbix-server, PHP_TZ: Asia/Yekaterinburg}
+    ports: ['8081:8080']
+    depends_on: [zabbix-server]
+    networks: {noc: {ipv4_address: 10.0.1.3}, mgmt: {}}
 
   lab:
     build: ./lab
@@ -350,11 +412,13 @@ services:
     profiles: [tools]
     env_file: [{path: ./ansible/.env, required: false}]
     volumes: [./ansible:/ansible, ./build:/build:ro]
-    networks: [mgmt]
+    networks: [mgmt, noc]
 
 networks:
   mgmt:
     ipam: {config: [{subnet: 10.254.0.0/22}]}
+  noc:
+    ipam: {config: [{subnet: 10.0.1.0/24, ip_range: 10.0.1.16/28}]}
   l-core-1-core-2: {ipam: {config: [{subnet: 198.18.0.0/24}]}}
   l-hub-ekb-core-1: {ipam: {config: [{subnet: 198.18.1.0/24}]}}
   l-hub-ekb-core-2: {ipam: {config: [{subnet: 198.18.2.0/24}]}}
@@ -394,6 +458,8 @@ networks:
   s-chl-b: {ipam: {config: [{subnet: 198.18.36.0/24}]}}
 
 volumes:
+  zabbix-db:
+  zabbix-traps:
   core-1:
   core-2:
   hub-ekb:
