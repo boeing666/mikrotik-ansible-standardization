@@ -27,5 +27,6 @@
         # одним выражением, чтобы версия трапов ушла числом (иначе каждый запуск считается изменением)
         data: >-
           {{ [{'enabled': true, 'trap-version': snmp_version | int,
-               'trap-target': snmp_server, 'trap-community': snmp_community}] }}
+               'trap-target': snmp_server, 'trap-community': snmp_community,
+               'trap-generators': snmp_trap_generators, 'trap-interfaces': snmp_trap_interfaces}] }}
         handle_entries_content: ignore

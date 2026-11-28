@@ -32,7 +32,8 @@ def inventory():
         add(n["role"], name)
         add("ros7" if n["version"].startswith("7") else "ros6", name)
         add(f"region_{n['region']}", name)
-        hostvars[name] = {"ansible_host": name, "ros_model": n["model"], "ros_region": n["region"]}
+        hostvars[name] = {"ansible_host": name, "ros_model": n["model"], "ros_region": n["region"],
+                          "ros_role": n["role"], "monitoring_ip": n.get("noc_ip", name)}
         if n["role"] == "point":
             hostvars[name]["site_octet"] = SITE_OCTETS[points.index(n)]
             if name.endswith("-01"):

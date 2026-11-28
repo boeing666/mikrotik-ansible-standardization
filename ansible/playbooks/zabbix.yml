@@ -1,0 +1,140 @@
+# Регистрация роутеров в Zabbix через API: группа и узлы с SNMP v2c-интерфейсом.
+# Шаблон выбирается по модели (zabbix_templates), сообщество SNMP - из эталона (SNMP_COMMUNITY).
+# Трапы с роутера попадают в элемент snmptrap.fallback, он есть в шаблонах MikroTik.
+# Повторный запуск ничего не меняет, если узел уже настроен так же.
+- name: Роутеры в Zabbix
+  hosts: all
+  gather_facts: false
+  vars:
+    api: &api
+      url: "{{ zabbix_url }}"
+      method: POST
+      body_format: json
+      headers: {Authorization: "Bearer {{ zbx_token | default('') }}"}
+    template: "{{ zabbix_templates[ros_model] | default(zabbix_template_default) }}"
+    want_iface: {type: "2", ip: "{{ monitoring_ip }}", dns: "", useip: "1", port: "161"}
+  tasks:
+    - name: Вход в API Zabbix
+      ansible.builtin.uri:
+        <<: *api
+        body: {jsonrpc: "2.0", method: user.login, id: 1,
+               params: {username: "{{ zabbix_user }}", password: "{{ zabbix_password }}"}}
+      register: login
+      failed_when: login.json.error is defined
+      run_once: true
+      no_log: true
+
+    - name: Токен
+      ansible.builtin.set_fact:
+        zbx_token: "{{ login.json.result }}"
+      run_once: true
+      no_log: true
+
+    - name: Группа узлов
+      ansible.builtin.uri:
+        <<: *api
+        body: {jsonrpc: "2.0", method: hostgroup.get, id: 1, params: {filter: {name: ["{{ zabbix_group }}"]}}}
+      register: grp
+      run_once: true
+
+    - name: Создание группы {{ zabbix_group }}
+      ansible.builtin.uri:
+        <<: *api
+        body: {jsonrpc: "2.0", method: hostgroup.create, id: 1, params: {name: "{{ zabbix_group }}"}}
+      register: grp_new
+      failed_when: grp_new.json.error is defined
+      changed_when: true
+      when: not grp.json.result
+      run_once: true
+
+    - name: Идентификаторы группы и шаблонов
+      ansible.builtin.uri:
+        <<: *api
+        body:
+          jsonrpc: "2.0"
+          method: template.get
+          id: 1
+          params:
+            output: [host]
+            filter: {host: "{{ (zabbix_templates.values() | list) + [zabbix_template_default] }}"}
+      register: tpls
+      run_once: true
+
+    - name: Группа
+      ansible.builtin.uri:
+        <<: *api
+        body: {jsonrpc: "2.0", method: hostgroup.get, id: 1, params: {filter: {name: ["{{ zabbix_group }}"]}}}
+      register: grp
+      run_once: true
+
+    - name: Узел в Zabbix
+      ansible.builtin.uri:
+        <<: *api
+        body:
+          jsonrpc: "2.0"
+          method: host.get
+          id: 1
+          params:
+            filter: {host: ["{{ inventory_hostname }}"]}
+            selectInterfaces: [interfaceid, type, ip, dns, useip, port, details]
+            selectParentTemplates: [host]
+            selectMacros: [macro, value]
+      register: cur
+
+    - name: Желаемое состояние узла
+      ansible.builtin.set_fact:
+        zbx_host: "{{ cur.json.result[0] | default({}) }}"
+        zbx_templates: >-
+          [{% for t in tpls.json.result if t.host == template %}{"templateid": "{{ t.templateid }}"},{% endfor %}]
+        zbx_params:
+          groups: [{groupid: "{{ grp.json.result[0].groupid }}"}]
+          tags: [{tag: role, value: "{{ ros_role }}"}, {tag: region, value: "{{ ros_region }}"}, {tag: model, value: "{{ ros_model }}"}]
+          macros: [{macro: "{$SNMP_COMMUNITY}", value: "{{ snmp_community }}"}]
+        zbx_iface: "{{ want_iface | combine({'main': '1', 'details': {'version': '2', 'community': '{$SNMP_COMMUNITY}', 'bulk': '1'}}) }}"
+
+    - name: Добавить узел
+      ansible.builtin.uri:
+        <<: *api
+        body:
+          jsonrpc: "2.0"
+          method: host.create
+          id: 1
+          params: "{{ zbx_params | combine({'host': inventory_hostname, 'templates': zbx_templates, 'interfaces': [zbx_iface]}) }}"
+      register: created
+      failed_when: created.json.error is defined
+      changed_when: true
+      when: not zbx_host
+
+    - name: Обновить узел, если он настроен иначе
+      when: zbx_host and (differs | bool)
+      vars:
+        iface: "{{ zbx_host.interfaces | selectattr('type', 'equalto', '2') | first | default({}) }}"
+        differs: >-
+          {{ iface.ip | default('') != monitoring_ip
+             or iface.useip | default('') != '1'
+             or zbx_host.macros | selectattr('macro', 'equalto', '{$SNMP_COMMUNITY}') | map(attribute='value') | list != [snmp_community]
+             or (zbx_host.parentTemplates | map(attribute='templateid') | sort) != (zbx_templates | map(attribute='templateid') | sort) }}
+      block:
+        - name: Шаблоны, группа и сообщество
+          ansible.builtin.uri:
+            <<: *api
+            body:
+              jsonrpc: "2.0"
+              method: host.update
+              id: 1
+              params: "{{ zbx_params | combine({'hostid': zbx_host.hostid, 'templates': zbx_templates}) }}"
+          register: upd
+          failed_when: upd.json.error is defined
+          changed_when: true
+
+        - name: SNMP-интерфейс
+          ansible.builtin.uri:
+            <<: *api
+            body:
+              jsonrpc: "2.0"
+              method: "{{ 'hostinterface.update' if iface else 'hostinterface.create' }}"
+              id: 1
+              params: "{{ zbx_iface | combine({'interfaceid': iface.interfaceid} if iface else {'hostid': zbx_host.hostid}) }}"
+          register: ifupd
+          failed_when: ifupd.json.error is defined
+          changed_when: true

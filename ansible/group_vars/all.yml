@@ -46,3 +46,19 @@ vlan_site_octet: "{{ lookup('env', 'VLAN_SITE_OCTET') }}"
 snmp_server: "{{ lookup('env', 'SNMP_SERVER') or '10.0.1.34' }}"
 snmp_version: "{{ lookup('env', 'SNMP_VERSION') or 2 }}"
 snmp_community: "{{ lookup('env', 'SNMP_COMMUNITY') or 'netstd-ro' }}"
+# какие события шлются трапом: interfaces (linkDown/linkUp), temp-exception, start-trap; через запятую
+snmp_trap_generators: "{{ lookup('env', 'SNMP_TRAP_GENERATORS') or 'interfaces,temp-exception' }}"
+snmp_trap_interfaces: "{{ lookup('env', 'SNMP_TRAP_INTERFACES') or 'all' }}"
+
+# Мониторинг: регистрация роутеров в Zabbix (playbooks/zabbix.yml).
+# Адрес, по которому Zabbix опрашивает роутер, - monitoring_ip из инвентаря (на стенде сеть 10.0.1.0/24).
+zabbix_url: "{{ lookup('env', 'ZABBIX_URL') or 'http://zabbix-web:8080/api_jsonrpc.php' }}"
+zabbix_user: "{{ lookup('env', 'ZABBIX_USER') or 'Admin' }}"
+zabbix_password: "{{ lookup('env', 'ZABBIX_PASSWORD') or 'zabbix' }}"
+zabbix_group: "{{ lookup('env', 'ZABBIX_GROUP') or 'netstd/MikroTik' }}"
+# шаблон по модели; модели нет в списке - общий шаблон
+zabbix_templates:
+  hEX: MikroTik hEX by SNMP
+  RB4011: MikroTik RB4011iGSRM by SNMP
+  CCR2004: MikroTik CCR2004-16G-2S by SNMP
+zabbix_template_default: Mikrotik by SNMP

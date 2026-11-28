@@ -31,6 +31,7 @@ docker compose exec lab python provision.py   # адреса, OSPF, трафик
 ```
 
 - Анимация: http://localhost:8080.
+- Zabbix: http://localhost:8081 (Admin / zabbix). Роутеры в него добавляет `playbooks/zabbix.yml`.
 - 29 узлов загружаются за минуту и в простое занимают около 8 ГБ памяти и 1,5 ядра. С фоновым трафиком процессор Ryzen 9 5950X загружен примерно на 75%: больше всего берут ядра (по 2 виртуальных процессора) и региональные узлы.
 - 146 узлов занимают около 37 ГБ памяти и половину процессора Ryzen 9 5950X.
 - KVM в Docker Desktop на этой машине недоступна, процессор роутеров эмулируется программно.
@@ -67,6 +68,7 @@ docker compose exec lab python provision.py   # адреса, OSPF, трафик
 - `lab/static/index.html` - страница: карта на canvas и панель сценариев.
 - `ansible/` - образ Ansible, инвентарь из топологии и плейбуки.
 - Сеть управления `10.254.0.0/22`. Она лежит внутри 10.0.0.0/8, поэтому ограничение IP Services из эталона не закрывает доступ стенду.
+- Сеть мониторинга `10.0.1.0/24`: сервер Zabbix на `10.0.1.34` (адрес из задания), у каждого роутера постоянный адрес `10.0.1.100+`. Zabbix опрашивает роутер по этому адресу, ответы и трапы роутер отправляет через ether1. Приёмник трапов работает в сети контейнера сервера и слушает порт 162 (`zabbix/snmptrapd.conf`). При отказе узла в сценариях изолируется и эта сеть.
 - `lab/geo.py` - подготовка `lab/static/geo.json` (контур России и соседей из Natural Earth 1:50m).
 
 ## Плейбуки Ansible
@@ -77,22 +79,26 @@ Ansible запускается в контейнере (сервис `ansible` �
 - `pilot`: первая точка каждого региона;
 - `region_<код>`.
 
+Раскатка эталона волнами: сначала пилот, затем остальные точки, региональные узлы и ядра.
+
 ```bash
 docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit pilot
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit 'point:!pilot'
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit hub
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit core
 docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml
+docker compose run --rm ansible ansible-playbook playbooks/zabbix.yml
 docker compose run --rm ansible ansible-playbook playbooks/firmware.yml
 docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playbooks/backup.yml --limit ekb-01
 ```
 
 Все параметры задаются в `ansible/.env`: адреса, VLAN, SNMP, почта, канал и волна прошивки, учётная запись API. Образец со значениями по умолчанию лежит в `ansible/.env.example`, файл `.env` в git не попадает. Переменную из `.env` можно переопределить при запуске через `-e ИМЯ=значение` (как `BACKUP_TEST_RUN` выше).
 
-Отправка бэкапа на почту (Gmail):
-1. В аккаунте Google включить двухэтапную аутентификацию.
-2. Создать пароль приложения: «Пароли приложений» в настройках безопасности.
-3. Вписать в `ansible/.env` `SMTP_USER` (адрес Gmail) и `SMTP_PASSWORD` (пароль приложения из 16 букв без пробелов); адрес получателя задаёт `BACKUP_EMAIL_TO`.
-Другой почтовый сервер задаётся через `SMTP_SERVER`, `SMTP_PORT` и `SMTP_TLS`, например `smtp.lite-host.in`, `465`, `ssl`; логин - полный адрес ящика. Указывать нужно именно SMTP-сервер хостинга: адрес webmail (`mail.lite-host.in`) может не принимать вход по SMTP.
-
-4. Запустить `backup.yml`, для проверки с `BACKUP_TEST_RUN=true` на одном роутере. Плейбук ждёт статус отправки и показывает ошибку из журнала роутера.
+Отправка бэкапа на почту:
+1. В `ansible/.env` задать `BACKUP_EMAIL_TO` и SMTP: `SMTP_SERVER`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER` (полный адрес ящика), `SMTP_PASSWORD`.
+   - Хостинг lite-host: `smtp.lite-host.in`, `465`, `ssl`. Указывать нужно именно SMTP-сервер: адрес webmail (`mail.lite-host.in`) вход по SMTP не принимает.
+   - Gmail: `smtp.gmail.com`, `587`, `starttls`, вместо пароля нужен пароль приложения (требует двухэтапной аутентификации).
+2. Запустить `backup.yml`, для проверки с `BACKUP_TEST_RUN=true` на одном роутере. Плейбук ждёт статус отправки и показывает ошибку из журнала роутера.
 
 | Плейбук | Что делает |
 |---|---|
@@ -101,14 +107,16 @@ docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playboo
 | `dns.yml` | Задаёт DNS-серверы 10.0.1.10 и 10.0.1.20. |
 | `services.yml` | Разрешает доступ ко всем IP Services только из 10.0.0.0/8. Название поля (`address` или `available-from`) плейбук берёт с роутера. |
 | `vlans.yml` | Создаёт бридж `BR-VLAN` и VLAN MGMT(100), SVN(2), Users_W_Corp(3), Users_W_Guest(4), PRN(5), VoIP(6). Шлюзы получают адреса `10.<site_octet>.<N>.1/24`. |
-| `snmp_enable.yml` | Включает SNMP v2c: сообщество только на чтение и только с 10.0.1.34, трапы на 10.0.1.34. |
+| `snmp_enable.yml` | Включает SNMP v2c: сообщество только на чтение и только с 10.0.1.34, трапы на 10.0.1.34 о состоянии портов (linkDown/linkUp) и перегреве. |
 | `snmp_check.yml` | Проверяет SNMP без изменений и выводит список роутеров с отклонениями. |
-| `site.yml` | Запускает весь эталон, кроме прошивки. |
+| `zabbix.yml` | Регистрирует роутеры в Zabbix через API: группа, SNMP v2c-интерфейс, сообщество из эталона, шаблон по модели, теги роли и региона. |
+| `site.yml` | Запускает весь эталон, кроме прошивки и Zabbix. |
 
 Что проверено на стенде (RouterOS 7.25.1 и 6.49.18):
-- эталон применён к пилоту, повторный запуск ничего не меняет;
-- отправка проверена на тестовом SMTP-сервере: письма от v6 и v7 пришли с обоими вложениями. С Gmail не проверялась, нужен пароль приложения;
-- `snmp_check` находит 20 роутеров вне пилота;
+- эталон раскатан на все 29 роутеров волнами, повторный запуск ничего не меняет;
+- бэкап с роутеров v6 и v7 приходит письмом через `smtp.lite-host.in` с обоими вложениями;
+- `snmp_check`: 29 роутеров, отклонений 0;
+- Zabbix опрашивает все 29 роутеров по SNMP с адреса 10.0.1.34, трапы linkDown/linkUp приходят в элемент `snmptrap.fallback` своего роутера;
 - обновление проверено так: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF.
 
 ## Пробная лицензия (60 дней)
