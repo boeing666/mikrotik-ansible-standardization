@@ -1,0 +1,98 @@
+# Переход портов площадки в BR-VLAN (по ответу заказчика).
+# На площадках пока чаще стоят неуправляемые коммутаторы, которые тегов не понимают, поэтому
+# на все порты, кроме исключённых, подаётся сеть Users_W_Corp (VLAN 3) без тега, а все VLAN - с тегами
+# на тех же портах. Исключены: ether1 (основной канал), ether8 (местами резервный канал), sfp (внешний
+# канал или циска); список - VLAN_EXCLUDE_PORTS / VLAN_EXCLUDE_REGEX, на стенде ещё каналы стенда.
+# Порт, стоявший в другом бридже, переносится в BR-VLAN: устройства за ним переходят в новую сеть.
+# Запускать только после vlans.yml и после согласования с администратором площадки.
+- name: Порты площадки в BR-VLAN
+  hosts: point
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+  vars:
+    access: "{{ vlan_access_vlan | int }}"
+    exclude: "{{ vlan_exclude_ports + (lab_uplinks | default([])) }}"
+  tasks:
+    - name: Порты Ethernet
+      community.routeros.api:
+        path: interface ethernet
+      register: eth
+
+    - name: Порты для бриджа
+      ansible.builtin.set_fact:
+        ports: >-
+          {{ eth.msg | map(attribute='name') | reject('in', exclude)
+             | reject('search', vlan_exclude_regex) | list }}
+
+    - name: Список портов
+      ansible.builtin.debug:
+        msg: "{{ ports | join(', ') or 'нет портов' }}; исключены {{ exclude | join(', ') }} и {{ vlan_exclude_regex }}"
+
+    - name: Текущие порты бриджей
+      community.routeros.api:
+        path: interface bridge port
+      register: bports
+
+    - name: Добавить порт в {{ vlan_bridge }}
+      community.routeros.api:
+        path: interface bridge port
+        add: "interface={{ item }} bridge={{ vlan_bridge }} pvid={{ access }} frame-types=admit-all"
+      loop: "{{ ports | reject('in', bports.msg | map(attribute='interface') | list) | list }}"
+
+    - name: Перенести порт в {{ vlan_bridge }} или поправить его VLAN
+      community.routeros.api:
+        path: interface bridge port
+        update: ".id={{ item['.id'] }} bridge={{ vlan_bridge }} pvid={{ access }} frame-types=admit-all"
+      loop: >-
+        {{ bports.msg | selectattr('interface', 'in', ports)
+           | rejectattr('dynamic', 'true') | list }}
+      loop_control: {label: "{{ item.interface }}: {{ item.bridge }}, pvid {{ item.pvid | default('?') }}"}
+      when: >-
+        item.bridge != vlan_bridge or item.pvid | default(1) | int != access | int
+        or item['frame-types'] | default('admit-all') != 'admit-all'
+
+    - name: Текущая таблица VLAN бриджа
+      community.routeros.api:
+        path: interface bridge vlan
+      register: bvlans
+
+    - name: Таблица VLAN (тег - бридж и порты, сеть {{ access }} на портах без тега)
+      community.routeros.api:
+        path: interface bridge vlan
+        add: "bridge={{ vlan_bridge }} vlan-ids={{ item.id }} {{ attrs }}"
+      vars: &vlanvars
+        tagged: "{{ [vlan_bridge] + ([] if item.id | int == access | int else ports) }}"
+        untagged: "{{ ports if item.id | int == access | int else [] }}"
+        attrs: "tagged={{ tagged | join(',') }}{{ (' untagged=' ~ untagged | join(',')) if untagged else '' }}"
+        cur: >-
+          {{ bvlans.msg | selectattr('bridge', 'equalto', vlan_bridge) | rejectattr('dynamic', 'true')
+             | selectattr('vlan-ids', 'equalto', item.id) | list
+             + bvlans.msg | selectattr('bridge', 'equalto', vlan_bridge) | rejectattr('dynamic', 'true')
+             | selectattr('vlan-ids', 'equalto', item.id | string) | list }}
+      loop: "{{ vlans }}"
+      loop_control: &vlanlabel {label: "VLAN {{ item.id }} {{ item.name }}"}
+      when: not cur
+
+    - name: Исправить запись VLAN, если порты другие
+      community.routeros.api:
+        path: interface bridge vlan
+        update: ".id={{ cur[0]['.id'] }} {{ attrs }}{{ '' if untagged else ' untagged=\"\"' }}"
+      vars: *vlanvars
+      loop: "{{ vlans }}"
+      loop_control: *vlanlabel
+      when: >-
+        cur and ((cur[0].tagged | default('') | string).split(',') | select | sort != tagged | sort
+                 or (cur[0].untagged | default('') | string).split(',') | select | sort != untagged | sort)
+
+    - name: Включить фильтрацию VLAN на {{ vlan_bridge }}
+      community.routeros.api_modify:
+        path: interface bridge
+        data:
+          - {name: "{{ vlan_bridge }}", vlan-filtering: true}
+        handle_absent_entries: ignore
+        handle_entries_content: ignore

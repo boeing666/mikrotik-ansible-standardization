@@ -77,47 +77,74 @@ Ansible запускается в контейнере (сервис `ansible` �
 - `core`, `hub`, `point`;
 - `ros6`, `ros7`;
 - `pilot`: первая точка каждого региона;
+- `wave<K>`: K-я точка каждого региона (`wave1` = `pilot`);
 - `region_<код>`.
 
-Раскатка эталона волнами: сначала пилот, затем остальные точки, региональные узлы и ядра.
+Регион стенда играет роль ДЗО заказчика. На сети заказчика инвентарь строится из реестра устройств, Ansible работает с сервера `ansible.example.com` (10.0.10.20, внутри 10.0.0.0/8).
+
+Порядок работ, согласованный с заказчиком:
+1. Работы на точке согласуются с администратором на месте (их 14).
+2. Изменение сначала проводится на одной точке.
+3. Дальше можно идти параллельно: по одной точке в нескольких регионах.
 
 ```bash
-docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit pilot
-docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit 'point:!pilot'
-docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit hub
-docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit core
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit ekb-01
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit wave1
+docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit wave2
+docker compose run --rm ansible ansible-playbook playbooks/vlan_ports.yml --limit ekb-01
 docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml
 docker compose run --rm ansible ansible-playbook playbooks/zabbix.yml
-docker compose run --rm ansible ansible-playbook playbooks/firmware.yml
+docker compose run --rm ansible ansible-playbook playbooks/firmware.yml --limit ekb-01
+docker compose run --rm ansible ansible-playbook playbooks/firmware.yml --limit wave1 -e firmware_batch=9
 docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playbooks/backup.yml --limit ekb-01
 ```
 
-Все параметры задаются в `ansible/.env`: адреса, VLAN, SNMP, почта, канал и волна прошивки, учётная запись API. Образец со значениями по умолчанию лежит в `ansible/.env.example`, файл `.env` в git не попадает. Переменную из `.env` можно переопределить при запуске через `-e ИМЯ=значение` (как `BACKUP_TEST_RUN` выше).
+Все параметры задаются в `ansible/.env`: адреса, VLAN, порты, SNMP, почта, канал и волна прошивки, учётная запись API. Образец с решениями заказчика лежит в `ansible/.env.example`, файл `.env` в git не попадает. Переменную из `.env` можно переопределить при запуске через `-e ИМЯ=значение`.
 
 Отправка бэкапа на почту:
-1. В `ansible/.env` задать `BACKUP_EMAIL_TO` и SMTP: `SMTP_SERVER`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER` (полный адрес ящика), `SMTP_PASSWORD`.
-   - Хостинг lite-host: `smtp.lite-host.in`, `465`, `ssl`. Указывать нужно именно SMTP-сервер: адрес webmail (`mail.lite-host.in`) вход по SMTP не принимает.
-   - Gmail: `smtp.gmail.com`, `587`, `starttls`, вместо пароля нужен пароль приложения (требует двухэтапной аутентификации).
-2. Запустить `backup.yml`, для проверки с `BACKUP_TEST_RUN=true` на одном роутере. Плейбук ждёт статус отправки и показывает ошибку из журнала роутера.
+1. По решению заказчика копии уходят на `backup@example.com` через `mail.example.com` (порт 587, STARTTLS), без пароля на файл бэкапа.
+2. Логин и пароль учётной записи вписываются в `ansible/.env` (`SMTP_USER`, `SMTP_PASSWORD`).
+3. Для проверки `backup.yml` запускается с `BACKUP_TEST_RUN=true` на одном роутере. Плейбук ждёт статус отправки и показывает ошибку из журнала роутера.
+
+Указывать нужно именно SMTP-сервер, а не адрес веб-почты. Например, у lite-host вход по SMTP принимает `smtp.lite-host.in`, а `mail.lite-host.in` нет.
+
+Адресация VLAN (по ответу заказчика):
+- второй октет - ДЗО: у каждого ДЗО будет своё ядро с NGFW, поэтому сети собираются крупными масками;
+- в ДЗО 32 блока по 8 сетей /24, точка с номером K (0..31) получает `10.<ДЗО>.<8K>.0/21`;
+- VLAN точки: `10.<ДЗО>.<8K + смещение>.0/24`, шлюз `.1`;
+- смещения 1 и 7 без имени - резерв, не создаются.
+
+Пример: первая точка ДЗО 0 получает SVN `10.0.2.0/24`, вторая точка ДЗО 3 получает MGMT `10.3.8.0/24` и SVN `10.3.10.0/24`.
 
 | Плейбук | Что делает |
 |---|---|
 | `backup.yml` | Кладёт на роутер скрипт `backup-daily` (`backup-<имя>.backup` и `export-<имя>.rsc`) и запускает его из планировщика раз в сутки в 03:00. Оба файла уходят письмом на `BACKUP_EMAIL_TO`. В v6 SMTP-сервер задаётся только IP-адресом, поэтому скрипт резолвит имя при каждом запуске. |
-| `firmware.yml` | Ставит канал stable и обновляет RouterOS с перезагрузкой, затем обновляет RouterBOARD и снова перезагружает. Роутеры идут волнами; если роутер не вернулся, обновление останавливается. Версии из `firmware_blocked_versions` не ставятся. |
+| `firmware.yml` | Ставит канал обновлений, обновляет RouterOS с перезагрузкой, затем RouterBOARD и снова перезагружает. По умолчанию по одному роутеру; если роутер не вернулся, обновление останавливается. Версии из `firmware_blocked_versions` не ставятся. В конце заново ограничивает IP Services: новая версия может добавить службы без ограничения. |
 | `dns.yml` | Задаёт DNS-серверы 10.0.1.10 и 10.0.1.20. |
 | `services.yml` | Разрешает доступ ко всем IP Services только из 10.0.0.0/8. Название поля (`address` или `available-from`) плейбук берёт с роутера. |
-| `vlans.yml` | Создаёт бридж `BR-VLAN` и VLAN MGMT(100), SVN(2), Users_W_Corp(3), Users_W_Guest(4), PRN(5), VoIP(6). Шлюзы получают адреса `10.<site_octet>.<N>.1/24`. |
-| `snmp_enable.yml` | Включает SNMP v2c: сообщество только на чтение и только с 10.0.1.34, трапы на 10.0.1.34 о состоянии портов (linkDown/linkUp) и перегреве. |
+| `vlans.yml` | Создаёт бридж `BR-VLAN`, VLAN MGMT(100), SVN(2), Users_W_Corp(3), Users_W_Guest(4), PRN(5), VoIP(6) и шлюзы по адресации ДЗО. |
+| `vlan_ports.yml` | Переход портов: на все порты, кроме ether1 (основной канал), ether8 (местами резервный) и sfp, подаётся сеть 3 без тега и все VLAN с тегами (за портами пока неуправляемые коммутаторы), включается фильтрация VLAN. |
+| `snmp_enable.yml` | Включает SNMP v2c: сообщество `public` только на чтение и только с 10.0.1.34, трапы на 10.0.1.34 о состоянии портов (linkDown/linkUp) и перегреве. |
 | `snmp_check.yml` | Проверяет SNMP без изменений и выводит список роутеров с отклонениями. |
 | `zabbix.yml` | Регистрирует роутеры в Zabbix через API: группа, SNMP v2c-интерфейс, сообщество из эталона, шаблон по модели, теги роли и региона. |
-| `site.yml` | Запускает весь эталон, кроме прошивки и Zabbix. |
+| `site.yml` | Запускает эталон: DNS, IP Services, SNMP, бэкап, VLAN. Не входят прошивка, переход портов и Zabbix. |
 
-Что проверено на стенде (RouterOS 7.25.1 и 6.49.18):
-- эталон раскатан на все 29 роутеров волнами, повторный запуск ничего не меняет;
-- бэкап с роутеров v6 и v7 приходит письмом через `smtp.lite-host.in` с обоими вложениями;
-- `snmp_check`: 29 роутеров, отклонений 0;
-- Zabbix опрашивает все 29 роутеров по SNMP с адреса 10.0.1.34, трапы linkDown/linkUp приходят в элемент `snmptrap.fallback` своего роутера;
-- обновление проверено так: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF.
+Переход RouterOS 6 на 7 (нужен до запуска OSPF) идёт тем же `firmware.yml` в два шага:
+1. Канал `upgrade` ставит промежуточную 7.12.1:
+   ```bash
+   docker compose run --rm -e FIRMWARE_CHANNEL=upgrade ansible ansible-playbook playbooks/firmware.yml --limit <точка>
+   ```
+2. Обычный запуск (канал stable) доводит роутер до текущей стабильной версии.
+
+На стенде так перевели `kzn-02`: 6.49.18 → 7.12.1 → 7.25.2. Настройка OSPF сконвертировалась, соседи поднялись, адреса, VLAN, порты, DNS, SNMP, скрипт бэкапа и лицензия сохранились. Новая служба `reverse-proxy` появилась без ограничения доступа, её закрыл повторный `services.yml`.
+
+Что проверено на стенде (RouterOS 7.25 и 6.49.18):
+- эталон раскатан на все 29 роутеров, повторный запуск ничего не меняет;
+- адресация по ДЗО применена ко всем 18 точкам;
+- переход портов выполнен на 18 точках, на v6 и v7 таблица VLAN одинаковая, повторный запуск ничего не меняет. Трафик клиентов через порты не проверялся: на стенде за ними нет устройств;
+- бэкап с роутеров v6 и v7 приходит письмом (проверено через `smtp.lite-host.in`; `mail.example.com` ждёт учётной записи);
+- `snmp_check`: 29 роутеров, отклонений 0. Zabbix опрашивает все 29 роутеров через `public` с адреса 10.0.1.34, трапы linkDown/linkUp приходят в элемент `snmptrap.fallback` своего роутера;
+- обновление: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF; переход 6 → 7 описан выше.
 
 ## Пробная лицензия (60 дней)
 

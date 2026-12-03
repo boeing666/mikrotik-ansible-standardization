@@ -1,13 +1,13 @@
 # Задача 5. Бридж BR-VLAN и VLAN площадки с новой адресацией.
-# Имя VLAN - из столбца VLAN name, тег - из столбца № VLAN,
-# сеть 10.<site_octet>.<octet3>.0/24, шлюз .1 на роутере (например, SVN: 10.0.2.0/24, GW 10.0.2.1).
-# site_octet задаётся для площадки в инвентаре или VLAN_SITE_OCTET. Порты в бридж не добавляются:
-# раскладка портов своя на каждой площадке, её задаёт отдельный шаг после согласования.
+# Имя VLAN - из столбца VLAN name, тег - из столбца № VLAN. Второй октет - ДЗО, у точки блок из 8 сетей /24:
+# VLAN = 10.<ДЗО>.<8*site_index + octet3>.0/24, шлюз .1 (первая точка ДЗО 0: SVN 10.0.2.0/24, GW 10.0.2.1).
+# Порты этот плейбук не трогает: переход портов в бридж - playbooks/vlan_ports.yml.
 - name: Бридж и VLAN площадки
   hosts: point
   gather_facts: false
   vars:
-    octet: "{{ vlan_site_octet or site_octet }}"
+    dzo: "{{ vlan_dzo_octet or dzo_octet }}"
+    idx: "{{ (vlan_site_index or site_index) | int }}"
   module_defaults:
     group/community.routeros.api:
       hostname: "{{ ansible_host }}"
@@ -15,6 +15,11 @@
       password: "{{ ros_password }}"
       port: "{{ ros_api_port }}"
   tasks:
+    - name: В ДЗО не больше 32 точек (32 блока по 8 сетей)
+      ansible.builtin.assert:
+        that: idx | int < 32
+        quiet: true
+
     - name: Бридж {{ vlan_bridge }}
       community.routeros.api_modify:
         path: interface bridge
@@ -43,11 +48,11 @@
         path: ip address
         add: "address={{ want }} interface={{ item.name }}"
       vars: &addr
-        want: "10.{{ octet }}.{{ item.octet3 }}.1/24"
+        want: "10.{{ dzo }}.{{ idx | int * 8 + item.octet3 | int }}.1/24"
         cur: "{{ addrs.msg | selectattr('interface', 'equalto', item.name) | list }}"
       when: not cur
       loop: "{{ vlans }}"
-      loop_control: &label {label: "{{ item.name }} 10.{{ octet }}.{{ item.octet3 }}.1/24"}
+      loop_control: &label {label: "{{ item.name }} 10.{{ dzo }}.{{ idx | int * 8 + item.octet3 | int }}.1/24"}
 
     - name: Исправление адресов шлюзов
       community.routeros.api:

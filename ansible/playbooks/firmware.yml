@@ -5,7 +5,7 @@
 - name: Обновление RouterOS и RouterBOARD
   hosts: all
   gather_facts: false
-  serial: "{{ firmware_batch | default(lookup('env', 'FIRMWARE_BATCH') or '20%') }}"   # FIRMWARE_BATCH или -e firmware_batch=
+  serial: "{{ firmware_batch | default(lookup('env', 'FIRMWARE_BATCH') or 1) }}"   # FIRMWARE_BATCH или -e firmware_batch=
   max_fail_percentage: 0
   module_defaults:
     group/community.routeros.api:
@@ -27,6 +27,10 @@
         cmd: check-for-updates
       register: check
       changed_when: false
+      # сразу после смены канала RouterOS может ответить только «finding out latest version»
+      until: check.msg | last is mapping and (check.msg | last)['latest-version'] is defined
+      retries: 5
+      delay: 10
 
     - name: Версии
       ansible.builtin.set_fact:
@@ -86,3 +90,7 @@
           until: rb2 is succeeded and rb2.msg[0]['current-firmware'] == rb2.msg[0]['upgrade-firmware']
           retries: "{{ firmware_boot_timeout // 15 }}"
           delay: 15
+
+# После обновления RouterOS может добавить новые службы без ограничения доступа (на стенде переход 6 -> 7
+# создал reverse-proxy, открытую для всех), поэтому ограничение IP Services применяется заново.
+- import_playbook: services.yml

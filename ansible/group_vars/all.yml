@@ -12,9 +12,9 @@ ros_api_port: "{{ lookup('env', 'ROS_API_PORT') or 8728 }}"
 backup_script: backup-daily
 backup_start_time: "{{ lookup('env', 'BACKUP_START_TIME') or '03:00:00' }}"
 backup_password: "{{ lookup('env', 'BACKUP_PASSWORD') }}"
-backup_email_to: "{{ lookup('env', 'BACKUP_EMAIL_TO') }}"
+backup_email_to: "{{ lookup('env', 'BACKUP_EMAIL_TO') or 'backup@example.com' }}"
 backup_test_run: "{{ (lookup('env', 'BACKUP_TEST_RUN') or 'false') | bool }}"
-smtp_server: "{{ lookup('env', 'SMTP_SERVER') or 'smtp.gmail.com' }}"
+smtp_server: "{{ lookup('env', 'SMTP_SERVER') or 'mail.example.com' }}"
 smtp_port: "{{ lookup('env', 'SMTP_PORT') or 587 }}"
 # starttls | yes | no; ssl и tls понимаются как yes (шифрование с начала соединения, порт 465)
 smtp_tls: "{{ {'ssl': 'yes', 'tls': 'yes'}.get((lookup('env', 'SMTP_TLS') or 'starttls') | lower, (lookup('env', 'SMTP_TLS') or 'starttls') | lower) }}"
@@ -34,18 +34,26 @@ dns_servers: "{{ (lookup('env', 'DNS_SERVERS') or '10.0.1.10,10.0.1.20').split('
 # 4. IP Services
 services_allowed_from: "{{ lookup('env', 'SERVICES_ALLOWED_FROM') or '10.0.0.0/8' }}"
 
-# 5. Бридж и VLAN. Сеть VLAN: 10.<site_octet>.<octet3>.0/24, шлюз .1.
-# site_octet - из инвентаря или VLAN_SITE_OCTET. Строки таблицы без имени (10.x.1 и 10.x.7) не создаются.
+# 5. Бридж и VLAN. Второй октет - ДЗО (у каждого ДЗО будет своё ядро с NGFW), в нём 32 блока по 8 сетей /24:
+# точка с номером site_index (0..31) получает 10.<ДЗО>.<8*site_index>.0/21, VLAN - 10.<ДЗО>.<8*site_index+octet3>.0/24,
+# шлюз .1. dzo_octet и site_index берутся из инвентаря или VLAN_DZO_OCTET / VLAN_SITE_INDEX.
+# Сети без имени в таблице (смещения 1 и 7) - резерв, не создаются.
 vlan_bridge: "{{ lookup('env', 'VLAN_BRIDGE') or 'BR-VLAN' }}"
 vlans: >-
   [{% for v in (lookup('env', 'VLANS') or '100:MGMT:0,2:SVN:2,3:Users_W_Corp:3,4:Users_W_Guest:4,5:PRN:5,6:VoIP:6').split(',') %}
   {% set p = v.strip().split(':') %}{"id": {{ p[0] }}, "name": "{{ p[1] }}", "octet3": {{ p[2] }}},{% endfor %}]
-vlan_site_octet: "{{ lookup('env', 'VLAN_SITE_OCTET') }}"
+vlan_dzo_octet: "{{ lookup('env', 'VLAN_DZO_OCTET') }}"
+vlan_site_index: "{{ lookup('env', 'VLAN_SITE_INDEX') }}"
+# переход портов (playbooks/vlan_ports.yml): на все порты, кроме исключённых, сеть access_vlan без тега
+# и все VLAN с тегами. ether1 - основной канал, ether8 - местами резервный, sfp - внешний канал или циска.
+vlan_access_vlan: "{{ lookup('env', 'VLAN_ACCESS_VLAN') or 3 }}"
+vlan_exclude_ports: "{{ (lookup('env', 'VLAN_EXCLUDE_PORTS') or 'ether1,ether8').split(',') }}"
+vlan_exclude_regex: "{{ lookup('env', 'VLAN_EXCLUDE_REGEX') or '^sfp' }}"
 
 # 6. SNMP v2c
 snmp_server: "{{ lookup('env', 'SNMP_SERVER') or '10.0.1.34' }}"
 snmp_version: "{{ lookup('env', 'SNMP_VERSION') or 2 }}"
-snmp_community: "{{ lookup('env', 'SNMP_COMMUNITY') or 'netstd-ro' }}"
+snmp_community: "{{ lookup('env', 'SNMP_COMMUNITY') or 'public' }}"
 # какие события шлются трапом: interfaces (linkDown/linkUp), temp-exception, start-trap; через запятую
 snmp_trap_generators: "{{ lookup('env', 'SNMP_TRAP_GENERATORS') or 'interfaces,temp-exception' }}"
 snmp_trap_interfaces: "{{ lookup('env', 'SNMP_TRAP_INTERFACES') or 'all' }}"
