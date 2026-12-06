@@ -14,9 +14,13 @@
       username: "{{ ros_user }}"
       password: "{{ ros_password }}"
       port: "{{ ros_api_port }}"
+      tls: "{{ ros_api_tls }}"
+      validate_certs: "{{ ros_api_validate_certs }}"
+      validate_cert_hostname: "{{ ros_api_validate_hostname }}"
+      ca_path: "{{ ros_api_ca_path or omit }}"
   vars:
     access: "{{ vlan_access_vlan | int }}"
-    exclude: "{{ vlan_exclude_ports + (lab_uplinks | default([])) }}"
+    exclude: "{{ vlan_exclude_ports + (vlan_exclude_host | default([])) }}"
   tasks:
     - name: Порты Ethernet
       community.routeros.api:

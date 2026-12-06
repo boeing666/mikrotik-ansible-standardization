@@ -2,3 +2,7 @@
 *.retry
 __pycache__/
 build/
+ansible/inventory/prod/
+ansible/inventory/lab/
+ansible/inventory/prod.csv
+ansible/inventory/lab.csv

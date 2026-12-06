@@ -38,7 +38,7 @@ def inventory():
         if n["role"] == "point":
             k = int(name.rsplit("-", 1)[1])               # номер точки в регионе: ekb-01 -> 1
             hostvars[name].update(dzo_octet=DZO_OCTET_BASE + regions.index(n["region"]), site_index=k - 1,
-                                  lab_uplinks=[i["ether"] for i in n["ifaces"]])   # каналы стенда в бридж не идут
+                                  vlan_exclude_host=[i["ether"] for i in n["ifaces"]])   # каналы стенда в бридж не идут
             add(f"wave{k}", name)
             if k == 1:
                 add("pilot", name)

@@ -1,0 +1,7 @@
+name;host;model;role;region;dzo;site;wave;monitoring_ip;exclude_ports
+dc-core-1;10.0.0.1;CCR2116;core;dc;;;;;
+svm-ekb-hub;10.10.255.1;CCR2004;hub;svm;;;;;
+svm-ekb-01;10.10.0.1;hEX;point;svm;10;0;;;
+svm-ekb-02;10.10.8.1;hEX;point;svm;10;1;;;ether5
+svm-ntg-01;10.10.16.1;RB4011;point;svm;10;2;3;;
+pvm-prm-01;10.11.0.1;hEX;point;pvm;11;0;;;

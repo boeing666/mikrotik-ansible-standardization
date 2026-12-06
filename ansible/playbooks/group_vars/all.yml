@@ -4,9 +4,21 @@
 ansible_connection: local
 
 # Доступ к роутерам по API. На стенде заводская admin без пароля.
+# Пароли можно держать в ansible-vault: vault_ros_password, vault_smtp_password, vault_zabbix_password
+# (файл inventory/<сеть>/group_vars/all/vault.yml); заданный в vault пароль важнее .env.
 ros_user: "{{ lookup('env', 'ROS_USER') or 'admin' }}"
-ros_password: "{{ lookup('env', 'ROS_PASSWORD') }}"
-ros_api_port: "{{ lookup('env', 'ROS_API_PORT') or 8728 }}"
+ros_password: "{{ vault_ros_password | default(lookup('env', 'ROS_PASSWORD'), true) }}"
+# api-ssl (8729): пароль и настройки не идут по сети открытым текстом. Сертификат ставит playbooks/api_ssl.yml.
+# Сертификат роутера самоподписанный, поэтому проверка выключена; если сертификаты выпущены
+# УЦ заказчика, задайте ROS_API_VALIDATE_CERTS=true и ROS_API_CA_PATH (файл УЦ внутри контейнера).
+ros_api_tls: "{{ (lookup('env', 'ROS_API_TLS') or 'false') | bool }}"
+ros_api_port: "{{ lookup('env', 'ROS_API_PORT') or (8729 if ros_api_tls else 8728) }}"
+ros_api_validate_certs: "{{ (lookup('env', 'ROS_API_VALIDATE_CERTS') or 'false') | bool }}"
+ros_api_validate_hostname: "{{ (lookup('env', 'ROS_API_VALIDATE_HOSTNAME') or 'false') | bool }}"
+ros_api_ca_path: "{{ lookup('env', 'ROS_API_CA_PATH') }}"
+# api_ssl.yml: имя сертификата на роутере и выключать ли обычный API (8728) после перехода на api-ssl
+api_cert_name: "{{ lookup('env', 'API_CERT_NAME') or 'api-ssl' }}"
+api_disable_plain: "{{ (lookup('env', 'API_DISABLE_PLAIN') or 'false') | bool }}"
 
 # 1. Бэкап: скрипт на роутере, запуск раз в сутки, отправка на почту (если задан адрес)
 backup_script: backup-daily
@@ -19,7 +31,7 @@ smtp_port: "{{ lookup('env', 'SMTP_PORT') or 587 }}"
 # starttls | yes | no; ssl и tls понимаются как yes (шифрование с начала соединения, порт 465)
 smtp_tls: "{{ {'ssl': 'yes', 'tls': 'yes'}.get((lookup('env', 'SMTP_TLS') or 'starttls') | lower, (lookup('env', 'SMTP_TLS') or 'starttls') | lower) }}"
 smtp_user: "{{ lookup('env', 'SMTP_USER') }}"
-smtp_password: "{{ lookup('env', 'SMTP_PASSWORD') }}"
+smtp_password: "{{ vault_smtp_password | default(lookup('env', 'SMTP_PASSWORD'), true) }}"
 smtp_from: "{{ lookup('env', 'SMTP_FROM') or smtp_user }}"
 
 # 2. Прошивка. Размер волны (FIRMWARE_BATCH) читается в самом плейбуке.
@@ -46,6 +58,7 @@ vlan_dzo_octet: "{{ lookup('env', 'VLAN_DZO_OCTET') }}"
 vlan_site_index: "{{ lookup('env', 'VLAN_SITE_INDEX') }}"
 # переход портов (playbooks/vlan_ports.yml): на все порты, кроме исключённых, сеть access_vlan без тега
 # и все VLAN с тегами. ether1 - основной канал, ether8 - местами резервный, sfp - внешний канал или циска.
+# Свои исключения точки - список vlan_exclude_host в инвентаре (колонка exclude_ports реестра).
 vlan_access_vlan: "{{ lookup('env', 'VLAN_ACCESS_VLAN') or 3 }}"
 vlan_exclude_ports: "{{ (lookup('env', 'VLAN_EXCLUDE_PORTS') or 'ether1,ether8').split(',') }}"
 vlan_exclude_regex: "{{ lookup('env', 'VLAN_EXCLUDE_REGEX') or '^sfp' }}"
@@ -59,10 +72,14 @@ snmp_trap_generators: "{{ lookup('env', 'SNMP_TRAP_GENERATORS') or 'interfaces,t
 snmp_trap_interfaces: "{{ lookup('env', 'SNMP_TRAP_INTERFACES') or 'all' }}"
 
 # Мониторинг: регистрация роутеров в Zabbix (playbooks/zabbix.yml).
-# Адрес, по которому Zabbix опрашивает роутер, - monitoring_ip из инвентаря (на стенде сеть 10.0.1.0/24).
+# Адрес, по которому Zabbix опрашивает роутер, - monitoring_ip из инвентаря (на стенде сеть 10.0.1.0/24),
+# если его нет - адрес управления.
+monitoring_ip: "{{ ansible_host }}"
 zabbix_url: "{{ lookup('env', 'ZABBIX_URL') or 'http://zabbix-web:8080/api_jsonrpc.php' }}"
 zabbix_user: "{{ lookup('env', 'ZABBIX_USER') or 'Admin' }}"
-zabbix_password: "{{ lookup('env', 'ZABBIX_PASSWORD') or 'zabbix' }}"
+zabbix_password: "{{ vault_zabbix_password | default(lookup('env', 'ZABBIX_PASSWORD') or 'zabbix', true) }}"
+# API-токен Zabbix (Пользователи - API-токены); если задан, вход по логину и паролю не нужен
+zabbix_token: "{{ vault_zabbix_token | default(lookup('env', 'ZABBIX_TOKEN'), true) }}"
 zabbix_group: "{{ lookup('env', 'ZABBIX_GROUP') or 'netstd/MikroTik' }}"
 # шаблон по модели; модели нет в списке - общий шаблон
 zabbix_templates:
