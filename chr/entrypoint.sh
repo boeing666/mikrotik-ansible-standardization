@@ -1,6 +1,6 @@
 #!/bin/sh
 # Запуск CHR в QEMU.
-#  ether1      - управление: NAT QEMU, порты 22/8728/8291/80/21/161 контейнера пробрасываются на роутер;
+#  ether1      - управление: NAT QEMU, порты 22/8728/8729/8291/80/21/161 контейнера пробрасываются на роутер;
 #  ether2..    - каналы данных: интерфейсы контейнера d1, d2, ... (сети Docker) связаны с tap роутера
 #                перенаправлением кадров tc mirred, поэтому OSPF и трафик идут по сетям Docker;
 #                обрыв и деградацию канала имитирует netem на dN и tapN (lab/faults);
@@ -23,7 +23,7 @@ fi
 H=$(hostname | cksum | cut -d' ' -f1)
 MACBASE=$(printf '52:54:%02x:%02x:%02x' $((H % 256)) $((H / 256 % 256)) $((H / 65536 % 256)))
 
-FWD="hostfwd=tcp::22-:22,hostfwd=tcp::8728-:8728,hostfwd=tcp::8291-:8291,hostfwd=tcp::80-:80"
+FWD="hostfwd=tcp::22-:22,hostfwd=tcp::8728-:8728,hostfwd=tcp::8729-:8729,hostfwd=tcp::8291-:8291,hostfwd=tcp::80-:80"
 FWD="$FWD,hostfwd=tcp::21-:21,hostfwd=udp::161-:161"
 NICS="-netdev user,id=n0,net=10.0.2.0/24,$FWD -device virtio-net-pci,netdev=n0,mac=$MACBASE:00"
 

@@ -16,6 +16,6 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 VOLUME /data
-# 22 SSH, 8728 API, 8291 Winbox, 80 WebFig, 21 FTP, 161/udp SNMP
-EXPOSE 22 8728 8291 80 21 161/udp
+# 22 SSH, 8728 API, 8729 API-SSL, 8291 Winbox, 80 WebFig, 21 FTP, 161/udp SNMP
+EXPOSE 22 8728 8729 8291 80 21 161/udp
 ENTRYPOINT ["/entrypoint.sh"]

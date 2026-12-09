@@ -1,0 +1,81 @@
+# Перевод управления на api-ssl (8729): пароль Ansible и настройки не идут по сети открытым текстом.
+# Если на роутере нет сертификата api_cert_name, создаётся самоподписанный (2048 бит, 10 лет).
+# Сертификат, выпущенный УЦ заказчика, можно заранее импортировать под этим именем: он не пересоздаётся.
+# Порядок: первый запуск по обычному API (ROS_API_TLS=false), затем в .env ROS_API_TLS=true.
+# API_DISABLE_PLAIN=true выключает обычный API (8728); работает только при подключении по api-ssl.
+- name: api-ssl
+  hosts: all
+  gather_facts: false
+  module_defaults:
+    group/community.routeros.api:
+      hostname: "{{ ansible_host }}"
+      username: "{{ ros_user }}"
+      password: "{{ ros_password }}"
+      port: "{{ ros_api_port }}"
+      tls: "{{ ros_api_tls }}"
+      validate_certs: "{{ ros_api_validate_certs }}"
+      validate_cert_hostname: "{{ ros_api_validate_hostname }}"
+      ca_path: "{{ ros_api_ca_path or omit }}"
+  tasks:
+    - name: Нельзя выключить обычный API, подключившись через него
+      ansible.builtin.assert:
+        that: ros_api_tls or not api_disable_plain
+        fail_msg: API_DISABLE_PLAIN=true требует ROS_API_TLS=true
+        quiet: true
+      run_once: true
+
+    - name: Сертификаты
+      community.routeros.api:
+        path: certificate
+      register: certs
+
+    - name: Сертификат {{ api_cert_name }}
+      ansible.builtin.set_fact:
+        cert: "{{ certs.msg | selectattr('name', 'defined') | selectattr('name', 'equalto', api_cert_name) | first | default({}) }}"
+
+    - name: Создание сертификата
+      community.routeros.api:
+        path: certificate
+        add: >-
+          name={{ api_cert_name }} common-name={{ inventory_hostname }} key-size=2048 days-valid=3650
+          key-usage=digital-signature,key-encipherment,key-cert-sign,tls-server
+          subject-alt-name={{ 'IP' if ansible_host is match('^[0-9.]+$') else 'DNS' }}:{{ ansible_host }}
+      when: not cert
+
+    - name: Подпись сертификата
+      community.routeros.api:
+        path: certificate
+        cmd: "sign number={{ api_cert_name }}"
+      when: not cert.get('private-key', false)
+
+    - name: Службы
+      community.routeros.api:
+        path: ip service
+      register: svc
+
+    - name: Записи api и api-ssl
+      ansible.builtin.set_fact:
+        ssl: "{{ svc.msg | rejectattr('dynamic', 'true') | selectattr('name', 'equalto', 'api-ssl') | first }}"
+        plain: "{{ svc.msg | rejectattr('dynamic', 'true') | selectattr('name', 'equalto', 'api') | first }}"
+
+    - name: Служба api-ssl с сертификатом
+      community.routeros.api:
+        path: ip service
+        update: ".id={{ ssl['.id'] }} certificate={{ api_cert_name }} disabled=no"
+      when: ssl.certificate | default('') != api_cert_name or ssl.disabled | bool
+
+    - name: Проверка входа по api-ssl
+      community.routeros.api_info:
+        path: system identity
+        port: 8729
+        tls: true
+      register: probe
+      until: probe is succeeded
+      retries: 5
+      delay: 3
+
+    - name: Выключение обычного API (8728)
+      community.routeros.api:
+        path: ip service
+        update: ".id={{ plain['.id'] }} disabled=yes"
+      when: api_disable_plain and not plain.disabled | bool

@@ -9,6 +9,10 @@
       username: "{{ ros_user }}"
       password: "{{ ros_password }}"
       port: "{{ ros_api_port }}"
+      tls: "{{ ros_api_tls }}"
+      validate_certs: "{{ ros_api_validate_certs }}"
+      validate_cert_hostname: "{{ ros_api_validate_hostname }}"
+      ca_path: "{{ ros_api_ca_path or omit }}"
   tasks:
     - name: Сообщество {{ snmp_community }} (чтение, только с {{ snmp_server }})
       community.routeros.api_modify:

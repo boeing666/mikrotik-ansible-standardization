@@ -80,7 +80,7 @@ Ansible запускается в контейнере (сервис `ansible` �
 - `wave<K>`: K-я точка каждого региона (`wave1` = `pilot`);
 - `region_<код>`.
 
-Регион стенда играет роль ДЗО заказчика. На сети заказчика инвентарь строится из реестра устройств, Ansible работает с сервера `ansible.example.com` (10.0.10.20, внутри 10.0.0.0/8).
+Регион стенда играет роль ДЗО заказчика. На сети заказчика инвентарь строится из реестра устройств (см. «Перевод на сеть заказчика»), Ansible работает с сервера `ansible.example.com` (10.0.10.20, внутри 10.0.0.0/8).
 
 Порядок работ, согласованный с заказчиком:
 1. Работы на точке согласуются с администратором на месте (их 14).
@@ -100,6 +100,55 @@ docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playboo
 ```
 
 Все параметры задаются в `ansible/.env`: адреса, VLAN, порты, SNMP, почта, канал и волна прошивки, учётная запись API. Образец с решениями заказчика лежит в `ansible/.env.example`, файл `.env` в git не попадает. Переменную из `.env` можно переопределить при запуске через `-e ИМЯ=значение`.
+
+### Перевод на сеть заказчика
+
+Плейбуки не меняются, меняются только инвентарь и `.env`. Значения по умолчанию лежат в `ansible/playbooks/group_vars/all.yml`, поэтому подхватываются при любом инвентаре.
+
+1. **Реестр.** Заказчик заполняет `ansible/inventory/prod.csv` по образцу `inventory/registry.example.csv`:
+   - обязательные колонки: `name` (имя узла) и `host` (адрес управления, доступный с 10.0.10.20);
+   - для точек ещё `dzo` (второй октет) и `site` (номер 0..31);
+   - необязательные: `model`, `role`, `region`, `wave`, `monitoring_ip`, `exclude_ports` (порты, которые на этой точке не трогать).
+2. **Инвентарь.** Конвертер проверяет дубли имён, адресов и пар ДЗО/точка, затем пишет YAML с группами `core`, `hub`, `point`, `region_*`, `wave*`, `pilot`:
+   ```bash
+   docker compose run --rm ansible python tools/registry2inventory.py inventory/prod.csv -o inventory/prod/hosts.yml
+   ```
+   Свои настройки отдельной точки кладутся в `inventory/prod/host_vars/<имя>.yml`. Реестр и инвентарь сети заказчика в git не попадают.
+3. **Учётная запись.** На роутерах заводится отдельный пользователь, вход только с 10.0.10.20:
+   ```
+   /user add name=ansible group=full address=10.0.10.20/32 password=...
+   ```
+   Пароли хранятся в `ansible-vault`, а не в открытом `.env`. Пароль из vault важнее `.env`.
+   ```bash
+   ansible-vault create inventory/prod/group_vars/all/vault.yml
+   ```
+   В файле задаются `vault_ros_password`, `vault_smtp_password` и `vault_zabbix_password` или `vault_zabbix_token`.
+4. **Шифрование API.** `api_ssl.yml` выпускает на роутере самоподписанный сертификат и включает api-ssl (8729).
+   - Первый запуск идёт по обычному API, после него в `.env` ставится `ROS_API_TLS=true`.
+   - Когда api-ssl работает на всех узлах, `API_DISABLE_PLAIN=true` выключает порт 8728.
+   - Если сертификаты выпускает УЦ заказчика, их импортируют на роутер под именем `api-ssl` и задают `ROS_API_VALIDATE_CERTS=true` и `ROS_API_CA_PATH`.
+5. **Запуск на ansible-01** без стенда:
+   ```bash
+   docker build -t netstd-ansible ansible
+   docker run --rm -it --env-file ansible/.env -v "$PWD/ansible:/ansible" netstd-ansible      ansible-playbook -i inventory/prod --ask-vault-pass playbooks/snmp_check.yml
+   ```
+   В `.env` для прода нужны:
+   - `ROS_USER`;
+   - `ROS_API_TLS`;
+   - `SMTP_USER` для почтового сервера;
+   - `ZABBIX_URL` их Zabbix (с паролем или `ZABBIX_TOKEN`, API-токеном из Zabbix).
+6. **Порядок первого запуска.**
+   - `snmp_check.yml`: только читает и заодно проверяет доступ ко всем узлам.
+   - `api_ssl.yml`.
+   - `site.yml --check --diff --limit <точка>`.
+   - После согласования с администратором точки тот же запуск без `--check`, дальше волнами.
+
+На стенде этот путь проверяется так же: `--from-topology` выгружает реестр стенда (адреса роутеров в 10.0.1.0/24), из него собирается `inventory/lab`.
+```bash
+docker compose run --rm ansible python tools/registry2inventory.py --from-topology /build/topology.json -o inventory/lab.csv
+docker compose run --rm ansible python tools/registry2inventory.py inventory/lab.csv -o inventory/lab/hosts.yml
+docker compose run --rm -e ROS_API_TLS=true ansible ansible-playbook -i inventory/lab playbooks/site.yml
+```
 
 Отправка бэкапа на почту:
 1. По решению заказчика копии уходят на `backup@example.com` через `mail.example.com` (порт 587, STARTTLS), без пароля на файл бэкапа.
@@ -127,6 +176,7 @@ docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playboo
 | `snmp_enable.yml` | Включает SNMP v2c: сообщество `public` только на чтение и только с 10.0.1.34, трапы на 10.0.1.34 о состоянии портов (linkDown/linkUp) и перегреве. |
 | `snmp_check.yml` | Проверяет SNMP без изменений и выводит список роутеров с отклонениями. |
 | `zabbix.yml` | Регистрирует роутеры в Zabbix через API: группа, SNMP v2c-интерфейс, сообщество из эталона, шаблон по модели, теги роли и региона. |
+| `api_ssl.yml` | Ставит сертификат и включает api-ssl (8729), проверяет вход по нему; с `API_DISABLE_PLAIN=true` выключает обычный API. |
 | `site.yml` | Запускает эталон: DNS, IP Services, SNMP, бэкап, VLAN. Не входят прошивка, переход портов и Zabbix. |
 
 Переход RouterOS 6 на 7 (нужен до запуска OSPF) идёт тем же `firmware.yml` в два шага:
@@ -144,6 +194,7 @@ docker compose run --rm -e BACKUP_TEST_RUN=true ansible ansible-playbook playboo
 - переход портов выполнен на 18 точках, на v6 и v7 таблица VLAN одинаковая, повторный запуск ничего не меняет. Трафик клиентов через порты не проверялся: на стенде за ними нет устройств;
 - бэкап с роутеров v6 и v7 приходит письмом (проверено через `smtp.lite-host.in`; `mail.example.com` ждёт учётной записи);
 - `snmp_check`: 29 роутеров, отклонений 0. Zabbix опрашивает все 29 роутеров через `public` с адреса 10.0.1.34, трапы linkDown/linkUp приходят в элемент `snmptrap.fallback` своего роутера;
+- путь для сети заказчика: инвентарь из реестра (29 узлов по IP), api-ssl на всех 29 (TLS 1.2, v6 и v7), через него `site.yml`, `vlan_ports.yml`, `snmp_check.yml` и повторный `api_ssl.yml` ничего не меняют. Выключение 8728 проверено на `ekb-02`. Пароль Zabbix из vault и вход по API-токену проверены;
 - обновление: точку откатили на 7.24.6, и плейбук вернул её на 7.25.1, сохранив лицензию и OSPF; переход 6 → 7 описан выше.
 
 ## Пробная лицензия (60 дней)
