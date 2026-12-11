@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Стенд сети заказчика</title>
+<title>Цифровой двойник сети: стандартизация MikroTik</title>
 <style>
   :root { --ink:#262626; --muted:#6f6f6f; --line:#e0e0e0; --panel:#fafafa; --card:#fff;
           --blue:#4472C4; --navy:#264478; --orange:#ED7D31; --green:#70AD47; --yellow:#FFC000; --red:#C00000; }
@@ -313,7 +313,7 @@ function kpis() {
 function drawHeader() {
   ctx.textAlign = "left";
   ctx.fillStyle = C.ink; ctx.font = `bold 20px ${FONT}`;
-  ctx.fillText("Стенд сети заказчика: стандартизация MikroTik", 18, 32);
+  ctx.fillText("Цифровой двойник сети: стандартизация MikroTik", 18, 32);
   ctx.font = `13px ${FONT}`; ctx.fillStyle = C.muted;
   const time = state ? new Date(state.t * 1000).toLocaleTimeString("ru-RU") : "--:--:--";
   const v6 = topo.nodes.filter(n => n.version.startsWith("6")).length;
@@ -451,7 +451,7 @@ document.getElementById("rec").onclick = ev => {
   recorder.onstop = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-    a.download = `стенд_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.webm`;
+    a.download = `цифровой_двойник_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.webm`;
     a.click(); recorder = null; b.classList.remove("on"); b.textContent = "● Записать видео";
   };
   recorder.start(1000); b.classList.add("on"); b.textContent = "■ Остановить и сохранить";
