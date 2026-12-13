@@ -2,6 +2,8 @@
 
 Сборщик опрашивает каждый роутер по API раз в секунду (счётчики портов, соседи OSPF,
 маршрут к ЦОД) и раз в полсекунды рассылает состояние сети странице по WebSocket.
+Раз в 5 с отдельные потоки читают ресурсы узлов, соседей OSPF, порты и задержку до ЦОД,
+раз в 30 с все узлы проверяются на соответствие эталону. История для графиков - 15 минут.
 Сценарии ломают сеть так же, как это бывает в жизни: обрыв или деградация канала
 (netem на порту), отказ узла (пауза контейнера), ошибочная настройка с автооткатом.
 """
@@ -152,6 +154,178 @@ def watch_changes():
         time.sleep(1)
 
 
+# ---------------------------------------------------------------- подробности узлов, эталон, история
+DETAIL_POLL, AUDIT_EVERY, HISTORY_STEP, HISTORY_LEN = 5.0, 30.0, 5.0, 180     # история: 15 минут
+# Эталон - те же значения, что раскатывают плейбуки Ansible (ansible/.env.example)
+EXPECT = {"dns": "10.0.1.10,10.0.1.20", "services": "10.0.0.0/8", "snmp_community": "public",
+          "snmp_server": "10.0.1.34", "channel": "stable", "bridge": "BR-VLAN", "vlans": [100, 2, 3, 4, 5, 6]}
+CHECKS = [("backup", "Бэкап на почту", "1"), ("firmware", "Канал обновлений stable", "2"),
+          ("dns", "DNS 10.0.1.10, 10.0.1.20", "3"), ("services", "IP Services только из 10/8", "4"),
+          ("vlan", "Бридж BR-VLAN и VLAN", "5"), ("ports", "Порты в BR-VLAN", "5"), ("snmp", "SNMP v2c", "6")]
+CHECK_TITLE = {k: t for k, t, _ in CHECKS}
+KIND_TITLE = {"primary": "основной канал", "backup": "резервный канал", "up1": "основной канал в ЦОД",
+              "up2": "резервный канал в ЦОД", "core": "связь ядер"}
+
+
+def port_info(node):
+    """Назначение портов узла: ether1 - управление, остальные - каналы с соседом на другой стороне."""
+    info = {"ether1": {"kind": "mgmt", "title": "управление", "peer": None, "ip": None}}
+    for i in node["ifaces"]:
+        net = NETS[i["net"]]
+        others = [m for m in net["members"] if m != node["name"]]
+        if net["type"] == "ptp":
+            peer = others[0]
+        elif net["owner"] == node["name"]:
+            peer = f"сегмент, точек: {len(others)}"
+        else:
+            peer = net["owner"]
+        info[i["ether"]] = {"kind": net["kind"], "title": KIND_TITLE.get(net["kind"], net["kind"]),
+                            "peer": peer, "ip": i["ip"]}
+    return info
+
+
+PORTS = {n: port_info(node) for n, node in NODES.items()}
+DETAIL = {n: {} for n in NODES}                 # ресурсы, задержка, соседи, порты
+AUDIT = {n: {"at": None, "checks": {}, "error": None} for n in NODES}
+AUDIT_NOW = threading.Event()
+
+
+def ring():
+    from collections import deque
+    return deque(maxlen=HISTORY_LEN)
+
+
+HIST = {k: ring() for k in ("t", "dc", "backup", "down", "rtt", "rtt_max", "cpu", "up")}
+HIST_REGION = {r["code"]: ring() for r in TOPO["regions"]}
+HIST_NODE = {n: {"traffic": ring(), "rtt": ring(), "cpu": ring()} for n in NODES}
+
+
+def detail_poller(name):
+    """Раз в 5 с: ресурсы, соседи OSPF, порты и задержка до ЦОД (отдельное соединение API)."""
+    node, api = NODES[name], None
+    time.sleep(hash(name) % 50 / 10)            # разнести опросы по времени
+    while True:
+        t0 = time.time()
+        try:
+            if api is None:
+                api = ros.connect(name, timeout=3)
+            d = ros.resource(api)
+            d["neighbors"] = [dict(n, name=BY_LO.get(n["rid"], n["rid"])) for n in ros.neighbors(api)]
+            d["ports"] = ros.ports(api)
+            d["rtt"], d["loss"] = ros.ping(api, TOPO["dc"]) if node["role"] != "core" else (None, None)
+            d["at"] = t0
+            with S.lock:
+                DETAIL[name] = d
+        except Exception:
+            api = None
+            with S.lock:
+                DETAIL[name] = dict(DETAIL[name], rtt=None, loss=100 if node["role"] != "core" else None, cpu=None)
+        time.sleep(max(1.0, DETAIL_POLL - (time.time() - t0)))
+
+
+def auditor():
+    """Проверка всех узлов на соответствие эталону раз в 30 с или по кнопке «Проверить сейчас».
+
+    Проверки идут в отдельных процессах: в процессе сервера десятки потоков опроса
+    делят одну блокировку интерпретатора, и цикл проверки растягивался бы на десятки секунд.
+    """
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    pool, first = ProcessPoolExecutor(6, mp_context=multiprocessing.get_context("spawn")), True
+    time.sleep(6)
+    while True:
+        manual = AUDIT_NOW.is_set()
+        AUDIT_NOW.clear()
+        jobs = [(n, EXPECT, NODES[n]["role"] == "point") for n in NODES]
+        results = {}
+        for name, checks, error in pool.map(ros.audit_host, jobs):
+            now = time.time()
+            res = ({"at": now, "checks": checks, "error": None} if checks is not None
+                   else dict(AUDIT[name], at=now, error=error))
+            bad = sorted(k for k, (ok, _) in res["checks"].items() if ok is False)
+            old = sorted(k for k, (ok, _) in AUDIT[name]["checks"].items() if ok is False)
+            if not first and not res["error"] and AUDIT[name]["checks"] and bad != old:
+                if bad:
+                    S.event(f"{name}: отклонение от эталона - {', '.join(CHECK_TITLE[k] for k in bad)}", "warn")
+                else:
+                    S.event(f"{name}: снова соответствует эталону", "ok")
+            with S.lock:
+                AUDIT[name] = res
+            results[name] = res
+        if manual:
+            good = sum(1 for r in results.values() if not r["error"]
+                       and all(ok is not False for ok, _ in r["checks"].values()))
+            S.event(f"Проверка эталона: соответствуют {good} из {len(results)} узлов", "head")
+        first = False
+        AUDIT_NOW.wait(AUDIT_EVERY)
+
+
+def edge_rates(e):
+    rx, tx = S.nodes[e["a"]]["rates"].get(e["ia"]["ether"], (0, 0))
+    return tx, rx
+
+
+def historian():
+    """Каждые 5 с: точка на графиках (15 минут истории)."""
+    while True:
+        time.sleep(HISTORY_STEP)
+        with S.lock:
+            dc = sum(sum(edge_rates(e)) for e in EDGES
+                     if (NODES[e["a"]]["role"] == "core") != (NODES[e["b"]]["role"] == "core"))
+            pts = [n for n in NODES if NODES[n]["role"] == "point"]
+            backup = sum(1 for n in pts if S.nodes[n]["up"] and S.nodes[n]["via"] == "backup")
+            down = sum(1 for n in pts if not S.nodes[n]["up"] or not S.nodes[n]["via"])
+            rtts = [DETAIL[n].get("rtt") for n in NODES if DETAIL[n].get("rtt") is not None]
+            cpus = [DETAIL[n].get("cpu") for n in NODES if S.nodes[n]["up"] and DETAIL[n].get("cpu") is not None]
+            HIST["t"].append(round(time.time()))
+            HIST["dc"].append(round(dc))
+            HIST["backup"].append(backup)
+            HIST["down"].append(down)
+            HIST["up"].append(sum(1 for s in S.nodes.values() if s["up"]))
+            HIST["rtt"].append(round(sum(rtts) / len(rtts), 2) if rtts else None)
+            HIST["rtt_max"].append(round(max(rtts), 2) if rtts else None)
+            HIST["cpu"].append(round(sum(cpus) / len(cpus), 1) if cpus else None)
+            for r in TOPO["regions"]:
+                hub = next(n for n in NODES if NODES[n]["role"] == "hub" and NODES[n]["region"] == r["code"])
+                rates = S.nodes[hub]["rates"]
+                HIST_REGION[r["code"]].append(round(sum(sum(rates.get(e, (0, 0))) for e, p in PORTS[hub].items()
+                                                        if p["kind"] in ("up1", "up2"))))
+            for n in NODES:
+                HIST_NODE[n]["traffic"].append(round(sum(rx + tx for rx, tx in S.nodes[n]["rates"].values())))
+                HIST_NODE[n]["rtt"].append(DETAIL[n].get("rtt"))
+                HIST_NODE[n]["cpu"].append(DETAIL[n].get("cpu") if S.nodes[n]["up"] else None)
+
+
+def details():
+    """Сводка для таблицы узлов, проверки эталона и графиков."""
+    with S.lock:
+        nodes = {}
+        for n in NODES:
+            d, s = DETAIL[n], S.nodes[n]
+            nodes[n] = {k: d.get(k) for k in ("cpu", "mem_total", "mem_free", "uptime", "version", "rtt", "loss")}
+            nodes[n]["full"] = len(s["full"])
+            nodes[n]["traffic"] = round(sum(rx + tx for rx, tx in s["rates"].values()))
+            nodes[n]["audit"] = AUDIT[n]
+        return {"t": time.time(), "nodes": nodes, "checks": CHECKS, "expect": EXPECT, "audit_every": AUDIT_EVERY,
+                "history": {k: list(v) for k, v in HIST.items()},
+                "regions": {k: list(v) for k, v in HIST_REGION.items()}}
+
+
+def node_details(name):
+    """Карточка узла: ресурсы, порты с назначением и скоростью, соседи OSPF, эталон, история."""
+    with S.lock:
+        d, s = dict(DETAIL[name]), S.nodes[name]
+        ports = []
+        for ether, st in sorted(d.get("ports", {}).items(), key=lambda kv: int(kv[0][5:] or 0)):
+            info = PORTS[name].get(ether, {"kind": "free", "title": "не используется", "peer": None, "ip": None})
+            rx, tx = s["rates"].get(ether, (None, None))
+            ports.append({"name": ether, **info, **st, "rx": rx, "tx": tx})
+        d["ports"] = ports
+        d.update(up=s["up"], via=s["via"], paused=s["paused"], audit=AUDIT[name],
+                 history={"t": list(HIST["t"]), **{k: list(v) for k, v in HIST_NODE[name].items()}})
+        return d
+
+
 # ---------------------------------------------------------------- воздействия
 DOCKER = docker.from_env()
 
@@ -229,6 +403,23 @@ def heal_all():
         except Exception:
             pass
     set_badge(NODES, None)
+
+
+def startup_clean():
+    """Снять неисправности, оставшиеся от прошлого запуска сервера (например, если его
+    перезапустили посреди сценария): новый сервер о них не знает, а узлы остаются изолированными."""
+    left = []
+    for n in NODES:
+        try:
+            out = container(n).exec_run(["tc", "qdisc", "show"]).output.decode(errors="ignore")
+        except Exception:
+            continue
+        if "netem" in out:
+            left.append(n)
+            node_power(n, True)
+    heal_all()
+    if left:
+        S.event(f"Сняты неисправности от прошлого запуска: {', '.join(left)}", "ok")
 
 
 # ---------------------------------------------------------------- сценарии
@@ -400,6 +591,18 @@ async def topology(_):
     return web.json_response(slim)
 
 
+async def api_details(_):
+    return web.json_response(await asyncio.to_thread(details), dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
+async def api_node(request):
+    name = request.match_info["name"]
+    if name not in NODES:
+        raise web.HTTPNotFound()
+    return web.json_response(await asyncio.to_thread(node_details, name),
+                             dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
 async def ws(request):
     sock = web.WebSocketResponse(heartbeat=20)
     await sock.prepare(request)
@@ -435,6 +638,9 @@ async def command(cmd):
     elif op == "node":
         await asyncio.to_thread(node_power, cmd["name"], cmd.get("on", True))
         S.event(f"Вручную: {cmd['name']} {'включён' if cmd.get('on', True) else 'выключен'}", "head")
+    elif op == "audit":
+        AUDIT_NOW.set()
+        S.event("Запущена проверка всех узлов на соответствие эталону", "head")
     elif op == "heal":
         await asyncio.to_thread(heal_all)
         S.event("Все неисправности сняты", "ok")
@@ -443,9 +649,12 @@ async def command(cmd):
 def main():
     for name in NODES:
         threading.Thread(target=poller, args=(name,), daemon=True).start()
-    threading.Thread(target=watch_changes, daemon=True).start()
+        threading.Thread(target=detail_poller, args=(name,), daemon=True).start()
+    for target in (startup_clean, watch_changes, auditor, historian):
+        threading.Thread(target=target, daemon=True).start()
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/api/topology", topology), web.get("/ws", ws),
+                    web.get("/api/details", api_details), web.get("/api/node/{name}", api_node),
                     web.static("/static", STATIC)])
     web.run_app(app, port=8080, print=None)
 

@@ -6,13 +6,35 @@
 <title>Цифровой двойник сети: стандартизация MikroTik</title>
 <style>
   :root { --ink:#262626; --muted:#6f6f6f; --line:#e0e0e0; --panel:#fafafa; --card:#fff;
-          --blue:#4472C4; --navy:#264478; --orange:#ED7D31; --green:#70AD47; --yellow:#FFC000; --red:#C00000; }
+          --blue:#4472C4; --navy:#264478; --orange:#ED7D31; --green:#70AD47; --yellow:#FFC000; --red:#C00000;
+          --amber:#BF8F00; --okbg:#E2EFDA; --badbg:#FBE5E5; --warnbg:#FFF2CC; }
   * { box-sizing:border-box; }
   html, body { height:100%; }
   body { margin:0; font-family:"Segoe UI", Calibri, sans-serif; color:var(--ink); background:#fff;
          display:grid; grid-template-columns: 1fr 360px; height:100vh; overflow:hidden; }
-  #map { position:relative; min-width:0; }
+  #main { position:relative; min-width:0; display:grid; grid-template-rows:44px 1fr; overflow:hidden; }
+  nav { display:flex; align-items:stretch; gap:2px; border-bottom:1px solid var(--line); padding:0 12px; background:#fff; }
+  nav button { font:600 14px "Segoe UI", Calibri, sans-serif; border:0; background:none; padding:0 14px; cursor:pointer;
+               color:var(--muted); border-bottom:3px solid transparent; }
+  nav button:hover { color:var(--ink); }
+  nav button.on { color:var(--navy); border-bottom-color:var(--navy); }
+  nav .count { display:inline-block; min-width:18px; padding:0 5px; margin-left:6px; border-radius:9px; font-size:11.5px;
+               line-height:18px; background:var(--badbg); color:var(--red); }
+  nav .count.ok { background:var(--okbg); color:#3B6E22; }
+  nav .live { margin-left:auto; align-self:center; font-size:12.5px; color:var(--muted); display:flex; gap:7px; align-items:center; }
+  nav .live i { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; }
+  nav .live.off i { background:var(--red); }
+  .view { display:none; min-height:0; }
+  .view.on { display:block; }
+  #view-map { position:relative; }
   canvas { display:block; width:100%; height:100%; }
+  .page { overflow-y:auto; padding:18px 22px 30px; height:100%; }
+  .page h1 { font-size:20px; margin:0 0 3px; }
+  .page .sub { font-size:13px; color:var(--muted); margin-bottom:14px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fill, minmax(165px, 1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--panel); border:1px solid #e3e3e3; border-radius:10px; padding:10px 12px; }
+  .kpi b { display:block; font-size:22px; }
+  .kpi span { font-size:12px; color:var(--muted); }
   aside { border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:18px 18px 28px; }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:22px 0 10px; }
   h2:first-child { margin-top:0; }
@@ -27,9 +49,12 @@
   .card button, .btn { font:inherit; font-size:13px; padding:6px 12px; border-radius:7px; border:1px solid var(--line);
           background:#fff; cursor:pointer; white-space:nowrap; }
   .card button:hover:not(:disabled), .btn:hover:not(:disabled) { border-color:var(--blue); color:var(--blue); }
+  .btn.primary { background:var(--navy); border-color:var(--navy); color:#fff; }
+  .btn.primary:hover:not(:disabled) { background:#1d3560; color:#fff; }
+  .btn.danger:hover:not(:disabled) { border-color:var(--red); color:var(--red); }
   button:disabled { opacity:.4; cursor:default; }
   .card.active { border-color:var(--yellow); box-shadow:0 0 0 2px #FFF2CC; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .rec.on { background:var(--red); border-color:var(--red); color:#fff; }
   ul { margin:0; padding-left:18px; font-size:13px; line-height:1.55; }
   li { margin-bottom:3px; }
@@ -39,16 +64,144 @@
   .fact span { font-size:12px; color:var(--muted); }
   label { font-size:13px; display:flex; gap:7px; align-items:center; margin-bottom:5px; }
   .hint { font-size:12.5px; color:var(--muted); line-height:1.45; }
-  #tip { position:absolute; pointer-events:none; background:#fff; border:1px solid var(--line); border-radius:8px;
+  #tip, .ctip { position:absolute; pointer-events:none; background:#fff; border:1px solid var(--line); border-radius:8px;
          padding:9px 11px; font-size:12.5px; line-height:1.5; box-shadow:0 4px 14px rgba(0,0,0,.12); display:none;
-         min-width:190px; }
+         min-width:190px; z-index:5; }
   #tip b { font-size:14px; }
-  @media (max-width: 900px) { body { grid-template-columns:1fr; grid-template-rows:62vh 1fr; }
-    aside { border-left:0; border-top:1px solid var(--line); } }
+  .ctip { min-width:0; padding:6px 9px; white-space:nowrap; }
+  /* таблицы */
+  .toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .toolbar input[type=search], .toolbar select { font:inherit; font-size:13px; padding:6px 9px; border:1px solid var(--line);
+          border-radius:7px; background:#fff; }
+  .toolbar input[type=search] { width:200px; }
+  .toolbar label { margin:0; }
+  .toolbar .note { margin-left:auto; font-size:12.5px; color:var(--muted); }
+  table.grid { width:100%; border-collapse:collapse; font-size:13px; }
+  table.grid th { text-align:left; font-weight:600; font-size:12px; color:var(--muted); padding:7px 8px;
+                  border-bottom:1px solid var(--line); background:#fff; position:sticky; top:-18px; white-space:nowrap; }
+  table.grid th.sort { cursor:pointer; user-select:none; }
+  table.grid th.sort:hover { color:var(--ink); }
+  table.grid td { padding:6px 8px; border-bottom:1px solid #f0f0f0; white-space:nowrap; }
+  table.grid td.num, table.grid th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  table.grid tbody tr { cursor:pointer; }
+  table.grid tbody tr:hover td { background:#F5F8FC; }
+  .wrap { border:1px solid var(--line); border-radius:10px; overflow-x:auto; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:9px; font-size:12px; font-weight:600; }
+  .pill.ok { background:var(--okbg); color:#3B6E22; }
+  .pill.warn { background:var(--warnbg); color:#7F6000; }
+  .pill.bad { background:var(--badbg); color:var(--red); }
+  .pill.off { background:#EDEDED; color:var(--muted); }
+  .bar { display:inline-block; vertical-align:middle; width:46px; height:6px; border-radius:3px; background:#EDEDED;
+         margin-right:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--blue); border-radius:3px; }
+  .bar.hot i { background:var(--orange); }
+  .muted { color:var(--muted); }
+  .cell { text-align:center; font-weight:700; }
+  .cell.ok { color:#3B6E22; } .cell.bad { color:var(--red); background:var(--badbg); } .cell.na { color:#BDBDBD; font-weight:400; }
+  /* эталон */
+  .checks { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; margin-bottom:16px; }
+  .check { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .check .t { font-size:13px; font-weight:600; }
+  .check .n { font-size:12px; color:var(--muted); }
+  .check .v { font-size:20px; font-weight:700; margin-top:4px; }
+  .meter { height:6px; border-radius:3px; background:var(--badbg); overflow:hidden; margin-top:6px; }
+  .meter i { display:block; height:100%; background:var(--green); }
+  .issues { margin:0 0 16px; padding:0; list-style:none; }
+  .issues li { background:var(--badbg); border-radius:8px; padding:7px 10px; margin-bottom:6px; font-size:13px; }
+  .allgood { background:var(--okbg); color:#3B6E22; border-radius:10px; padding:10px 12px; font-size:13.5px; margin-bottom:16px; }
+  /* графики */
+  .charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:14px; }
+  .chart { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px 8px; position:relative; }
+  .chart h3 { margin:0; font-size:14px; }
+  .chart .now { font-size:12.5px; color:var(--muted); margin:2px 0 4px; min-height:17px; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-bottom:2px; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .smalls { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; }
+  .chart, .small, .spark { min-width:0; } .plot { overflow:hidden; }
+  .small { border:1px solid #eee; border-radius:8px; padding:6px 8px 2px; position:relative; }
+  .small b { font-size:12.5px; }
+  .small span { float:right; font-size:12px; color:var(--muted); }
+  svg text { font-family:"Segoe UI", Calibri, sans-serif; }
+  /* карточка узла */
+  #drawer { position:absolute; top:44px; right:0; bottom:0; width:580px; max-width:100%; background:#fff;
+            border-left:1px solid var(--line); box-shadow:-8px 0 24px rgba(0,0,0,.10); overflow-y:auto; display:none; z-index:10;
+            padding:16px 18px 26px; }
+  #drawer.on { display:block; }
+  #drawer .close { position:absolute; top:10px; right:12px; border:0; background:none; font-size:22px; cursor:pointer; color:var(--muted); }
+  #drawer h1 { font-size:21px; margin:0 0 2px; }
+  #drawer .who { font-size:13px; color:var(--muted); margin-bottom:12px; }
+  #drawer h2 { margin:18px 0 8px; }
+  .stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .stat { background:var(--panel); border:1px solid #eaeaea; border-radius:9px; padding:8px 10px; }
+  .stat b { display:block; font-size:16px; }
+  .stat span { font-size:11.5px; color:var(--muted); }
+  .spark { border:1px solid #eee; border-radius:8px; padding:6px 8px 0; margin-bottom:8px; position:relative; }
+  .spark .h { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; }
+  .spark .h b { color:var(--ink); }
+  table.mini { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.mini th { text-align:left; font-weight:600; font-size:11.5px; color:var(--muted); padding:4px 6px; border-bottom:1px solid var(--line); }
+  table.mini td { padding:4px 6px; border-bottom:1px solid #f2f2f2; white-space:nowrap; }
+  table.mini td.num, table.mini th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .checklist { list-style:none; padding:0; margin:0; }
+  .checklist li { display:grid; grid-template-columns:22px 1fr; gap:2px 6px; padding:5px 0; border-bottom:1px solid #f2f2f2; font-size:13px; }
+  .checklist li small { grid-column:2; color:var(--muted); font-size:12px; }
+  @media (max-width: 900px) { body { grid-template-columns:1fr; grid-template-rows:70vh 1fr; }
+    aside { border-left:0; border-top:1px solid var(--line); } .charts { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
-<div id="map"><canvas id="cv"></canvas><div id="tip"></div></div>
+<div id="main">
+  <nav>
+    <button data-view="map" class="on">Карта сети</button>
+    <button data-view="nodes">Узлы</button>
+    <button data-view="audit">Соответствие эталону<span class="count" id="auditCount">-</span></button>
+    <button data-view="charts">Графики</button>
+    <span class="live off" id="live"><i></i><span>нет данных</span></span>
+  </nav>
+  <div id="view-map" class="view on"><canvas id="cv"></canvas><div id="tip"></div></div>
+
+  <div id="view-nodes" class="view page">
+    <h1>Узлы сети</h1>
+    <div class="sub">Каждая строка - маршрутизатор MikroTik CHR. Ресурсы, задержка до ЦОД и соседи OSPF читаются по API RouterOS раз в 5 с, трафик раз в секунду. Щелчок по строке открывает карточку узла.</div>
+    <div class="kpis" id="kpisNodes"></div>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Поиск: имя, модель, версия">
+      <select id="fRegion"><option value="">Все регионы</option></select>
+      <select id="fRole"><option value="">Все роли</option><option value="core">Ядро ЦОД</option>
+        <option value="hub">Региональный узел</option><option value="point">Точка присутствия</option></select>
+      <label><input type="checkbox" id="fProblems"> Только с проблемами</label>
+      <span class="note" id="nodesNote"></span>
+    </div>
+    <div class="wrap"><table class="grid" id="nodesTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div id="view-audit" class="view page">
+    <h1>Соответствие эталону конфигурации</h1>
+    <div class="sub">Сервер сам проверяет каждый узел по API RouterOS: те же пункты, что раскатывают плейбуки Ansible. Ручное изменение настройки на любом роутере появится здесь при следующей проверке.</div>
+    <div class="kpis" id="kpisAudit"></div>
+    <div class="row" style="margin:-4px 0 14px"><button class="btn primary" id="auditNow">Проверить сейчас</button>
+      <span class="hint" id="auditWhen"></span></div>
+    <div class="checks" id="checks"></div>
+    <div id="issues"></div>
+    <div class="wrap"><table class="grid" id="auditTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div id="view-charts" class="view page">
+    <h1>Показатели сети</h1>
+    <div class="sub">Последние 15 минут, точка каждые 5 с. Наведите курсор на график, чтобы увидеть значения в любой момент; сценарии отказов хорошо видны как ступеньки.</div>
+    <div class="charts">
+      <div class="chart" id="chDc"></div>
+      <div class="chart" id="chRtt"></div>
+      <div class="chart" id="chPts"></div>
+      <div class="chart" id="chCpu"></div>
+      <div class="chart" style="grid-column:1 / -1"><h3>Трафик регионов в ЦОД, Мбит/с</h3>
+        <div class="now">Сумма по каналам регионального узла к ядрам. Шкала у всех регионов общая.</div>
+        <div class="smalls" id="chRegions"></div></div>
+    </div>
+  </div>
+
+  <div id="drawer"><button class="close" id="drawerClose" title="Закрыть">×</button><div id="drawerBody"></div></div>
+</div>
 <aside>
   <h2>Демонстрация</h2>
   <button class="demo" id="demo">▶ Показ: все сценарии подряд<small>Шесть сценариев один за другим, около 6 минут. Перед показом включите запись видео.</small></button>
@@ -62,29 +215,53 @@
     <li>Каждый узел - настоящий роутер MikroTik CHR (RouterOS) в контейнере Docker, у каждого свой диск и настройки.</li>
     <li>Каналы связи - сети Docker, подключённые прямо к портам роутеров. Маршруты строит OSPF, как в реальной сети.</li>
     <li>Карта не рисует «модель»: раз в секунду сервер опрашивает каждый роутер по API (счётчики портов, соседи OSPF, маршрут к ЦОД).</li>
+    <li>Раз в 30 с каждый узел проверяется на соответствие эталону: бэкап, канал обновлений, DNS, IP Services, VLAN, порты, SNMP.</li>
     <li>Отказы делаются по-настоящему: обрыв и деградация канала (netem на порту), изоляция узла, ошибочное правило firewall.</li>
-    <li>Стенд поднимается одной командой и масштабируется генератором до полной сети 140 точек.</li>
+    <li>Двойник сети поднимается одной командой и масштабируется генератором до полной сети 140 точек.</li>
   </ul>
-  <h2>Вид</h2>
+  <h2>Вид карты</h2>
   <label><input type="checkbox" id="labels" checked> Подписи точек</label>
   <label><input type="checkbox" id="backup" checked> Резервные каналы</label>
   <label><input type="checkbox" id="inset" checked> Вся Россия в углу</label>
   <h2>Вручную</h2>
-  <div class="hint">Щелчок по каналу обрывает или восстанавливает его. Щелчок по узлу изолирует или возвращает его.
-    Наведите курсор на узел, чтобы увидеть модель, версию RouterOS, текущий канал и трафик.</div>
+  <div class="hint">Щелчок по узлу открывает его карточку: ресурсы, порты, соседи OSPF, проверка эталона, графики; оттуда узел можно изолировать.
+    Щелчок по каналу обрывает или восстанавливает его.</div>
 </aside>
 <script>
 "use strict";
 const C = { blue:"#4472C4", orange:"#ED7D31", green:"#70AD47", yellow:"#FFC000", red:"#C00000", navy:"#264478",
             grey:"#A5A5A5", line:"#B4B4B4", ink:"#262626", muted:"#6f6f6f", land:"#F6F5F0", landEdge:"#C9C6BC",
-            other:"#EFEFEF", otherEdge:"#DCDCDC", sea:"#F3F7FB" };
+            other:"#EFEFEF", otherEdge:"#DCDCDC", sea:"#F3F7FB", amber:"#BF8F00" };
 const FONT = "Segoe UI, Calibri, sans-serif";
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), tip = document.getElementById("tip");
-let topo = null, geo = null, state = null, ws = null, W = 0, H = 0, dpr = 1;
+let topo = null, geo = null, state = null, det = null, ws = null, W = 0, H = 0, dpr = 1, view = "map";
 let pos = {}, edges = [], particles = [], mapRect = null, proj = null, insetProj = null, dcBox = null, hover = null;
 const acc = {};
 const BIT_PER_DOT = 48000, SPEED = 180;
 const VIEW = { lon: [27, 88], lat: [50.2, 62.5] };          // европейская часть, Урал, Западная Сибирь
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------------------------------------------------------------- форматы
+const num = (v, d = 1) => v == null ? "-" : v.toFixed(d).replace(".", ",");
+function bps(v) {
+  if (v == null) return "-";
+  if (v >= 1e6) return num(v / 1e6, v >= 1e7 ? 1 : 2) + " Мбит/с";
+  return Math.round(v / 1e3) + " кбит/с";
+}
+function uptime(s) {
+  if (s == null) return "-";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : `${m} мин`;
+}
+const mb = v => Math.round(v / 1048576);
+const memPct = n => n && n.mem_total ? Math.round((1 - n.mem_free / n.mem_total) * 100) : null;
+const clock = t => new Date(t * 1000).toLocaleTimeString("ru-RU");
+const ROLE = { core: "ядро ЦОД", hub: "региональный узел", point: "точка присутствия" };
+const VIA = { primary: "основной канал к своему hub", backup: "резервный канал через соседний регион",
+              up1: "основной канал в ЦОД", up2: "резервный канал в ЦОД" };
+const VIA_SHORT = { primary: "основной", backup: "резервный", up1: "основной", up2: "резервный" };
+const regionName = code => { const r = topo.regions.find(r => r.code === code); return r ? r.name : "ЦОД"; };
 
 // ---------------------------------------------------------------- проекция Альберса
 function albers(lon0, p1, p2, lat0) {
@@ -111,6 +288,7 @@ function fit(raw, lonR, latR, rect) {
 function resize() {
   dpr = window.devicePixelRatio || 1;
   const r = cv.parentElement.getBoundingClientRect();
+  if (!r.width) return;
   W = r.width; H = r.height;
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -158,16 +336,16 @@ function at(path, t) { return path.c ? bez(path.p, path.c, path.q, t) : { x: pat
 const edgeState = id => state ? state.edges.find(e => e.id === id) : null;
 const nodeState = n => state ? state.nodes[n] : null;
 
-// ---------------------------------------------------------------- рисование
+// ---------------------------------------------------------------- рисование карты
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-  if (topo && geo && mapRect) {
+  if (view === "map" && topo && geo && mapRect) {
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
     drawMap(); spawn(dt);
     ctx.save(); ctx.beginPath(); ctx.rect(mapRect.x, mapRect.y, mapRect.w, mapRect.h); ctx.clip();
     drawEdges(); drawParticles(dt); drawDc(); drawNodes(now); ctx.restore();
-    drawHeader(); drawLegend(); drawEvents(); if (document.getElementById("inset").checked) drawInset();
+    drawHeader(); drawLegend(); drawEvents(); if ($("inset").checked) drawInset();
   }
   requestAnimationFrame(frame);
 }
@@ -194,9 +372,9 @@ function spawn(dt) {
   for (const e of edges) {
     const s = edgeState(e.id);
     if (!s || !s.up) continue;
-    for (const [dir, bps] of [["ab", s.ab], ["ba", s.ba]]) {
+    for (const [dir, b] of [["ab", s.ab], ["ba", s.ba]]) {
       const key = e.id + dir;
-      acc[key] = (acc[key] || Math.random()) + bps * dt / BIT_PER_DOT;
+      acc[key] = (acc[key] || Math.random()) + b * dt / BIT_PER_DOT;
       while (acc[key] >= 1) { acc[key] -= 1; particles.push({ e, dir, t: 0 }); }
     }
   }
@@ -209,7 +387,7 @@ function strokePath(path) {
 }
 
 function drawEdges() {
-  const showBackup = document.getElementById("backup").checked;
+  const showBackup = $("backup").checked;
   for (const e of edges) {
     const s = edgeState(e.id) || { up: false, ab: 0, ba: 0 };
     const busy = s.ab + s.ba > 20000;
@@ -255,8 +433,13 @@ function drawDc() {
   ctx.fillText("ЦОД · " + topo.dc_city.name, b.x + b.w / 2, b.y + 15);
 }
 
+function auditBad(name) {
+  const a = det && det.nodes[name] ? det.nodes[name].audit : null;
+  return a && Object.values(a.checks).some(([ok]) => ok === false);
+}
+
 function drawNodes(now) {
-  const labels = document.getElementById("labels").checked;
+  const labels = $("labels").checked;
   for (const n of topo.nodes) {
     const p = pos[n.name], s = nodeState(n.name) || { up: false };
     const r = n.role === "core" ? 13 : n.role === "hub" ? 10 : 5.5;
@@ -267,7 +450,12 @@ function drawNodes(now) {
     if (n.role === "core") roundRect(p.x - r, p.y - r * 0.8, 2 * r, 1.6 * r, 4); else ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
     ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
     if (!s.up) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.red; ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
-    if (hover === n.name) { ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
+    if (hover === n.name || selected === n.name) { ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
+    if (s.up && auditBad(n.name)) {          // отклонение от эталона: маленький красный ромб
+      const x = p.x + r * 0.9, y = p.y - r * 0.9;
+      ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 4.5, y); ctx.lineTo(x, y + 4.5); ctx.lineTo(x - 4.5, y); ctx.closePath();
+      ctx.fillStyle = C.red; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke();
+    }
     if (s.badge) {
       ctx.lineWidth = 3; ctx.strokeStyle = { wait: C.grey, work: C.yellow, done: C.green, fail: C.red }[s.badge];
       ctx.globalAlpha = s.badge === "work" ? 0.5 + 0.5 * Math.sin(now / 120) : 1;
@@ -296,18 +484,39 @@ function roundRect(x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-// ---------------------------------------------------------------- шапка, плитки, легенда, журнал
+// ---------------------------------------------------------------- показатели (карта и страницы)
+function auditSummary() {
+  if (!det) return null;
+  const rows = Object.values(det.nodes).map(n => n.audit).filter(a => a.at);
+  const good = rows.filter(a => !a.error && Object.values(a.checks).every(([ok]) => ok !== false)).length;
+  return { good, total: topo.nodes.length, checked: rows.length };
+}
+
 function kpis() {
   const nodes = Object.values(state.nodes), es = state.edges;
   const pts = topo.nodes.filter(n => n.role === "point").map(n => state.nodes[n.name]);
   const total = es.filter(e => e.id.includes("core") && !e.id.startsWith("core-1|core-2")).reduce((s, e) => s + e.ab + e.ba, 0);
+  const au = auditSummary();
   return [
     ["Роутеров на связи", `${nodes.filter(n => n.up).length} / ${nodes.length}`, nodes.some(n => !n.up) ? C.red : C.ink],
-    ["Каналов OSPF в работе", `${es.filter(e => e.up).length} / ${es.length}`, es.some(e => !e.up) ? "#BF8F00" : C.ink],
-    ["Трафик через ЦОД", `${(total / 1e6).toFixed(1).replace(".", ",")} Мбит/с`, C.ink],
-    ["Точек на резервном канале", String(pts.filter(n => n.up && n.via === "backup").length), pts.some(n => n.up && n.via === "backup") ? "#BF8F00" : C.ink],
+    ["Каналов OSPF в работе", `${es.filter(e => e.up).length} / ${es.length}`, es.some(e => !e.up) ? C.amber : C.ink],
+    ["Трафик через ЦОД", `${num(total / 1e6)} Мбит/с`, C.ink],
+    ["Точек на резервном канале", String(pts.filter(n => n.up && n.via === "backup").length), pts.some(n => n.up && n.via === "backup") ? C.amber : C.ink],
     ["Точек без связи с ЦОД", String(pts.filter(n => !n.up || !n.via).length), pts.some(n => !n.up || !n.via) ? C.red : C.green],
+    ["Соответствуют эталону", au && au.checked ? `${au.good} / ${au.total}` : "-", !au || !au.checked ? C.muted : au.good < au.total ? C.red : C.green],
   ];
+}
+
+function extraKpis() {
+  const h = det ? det.history : null, lastOf = a => a && a.length ? a[a.length - 1] : null;
+  return [
+    ["Средняя задержка до ЦОД", h && lastOf(h.rtt) != null ? `${num(lastOf(h.rtt))} мс` : "-", C.ink],
+    ["Средняя загрузка CPU", h && lastOf(h.cpu) != null ? `${Math.round(lastOf(h.cpu))} %` : "-", C.ink],
+  ];
+}
+
+function kpiHtml(list) {
+  return list.map(([label, value, color]) => `<div class="kpi"><b style="color:${color}">${esc(value)}</b><span>${esc(label)}</span></div>`).join("");
 }
 
 function drawHeader() {
@@ -315,11 +524,11 @@ function drawHeader() {
   ctx.fillStyle = C.ink; ctx.font = `bold 20px ${FONT}`;
   ctx.fillText("Цифровой двойник сети: стандартизация MikroTik", 18, 32);
   ctx.font = `13px ${FONT}`; ctx.fillStyle = C.muted;
-  const time = state ? new Date(state.t * 1000).toLocaleTimeString("ru-RU") : "--:--:--";
+  const time = state ? clock(state.t) : "--:--:--";
   const v6 = topo.nodes.filter(n => n.version.startsWith("6")).length;
   ctx.fillText(`${topo.nodes.length} роутеров MikroTik CHR в Docker (RouterOS 7.25 и ${v6} на 6.49) · OSPF · данные с роутеров по API раз в секунду · ${time}`, 18, 52);
   if (!state) return;
-  const tiles = kpis(), gap = 10, tw = Math.min(200, (W - 36 - gap * 4) / 5);
+  const tiles = kpis(), gap = 10, tw = Math.min(200, (W - 36 - gap * (tiles.length - 1)) / tiles.length);
   tiles.forEach(([label, value, color], i) => {
     const x = 18 + i * (tw + gap), y = 66;
     roundRect(x, y, tw, 70, 10); ctx.fillStyle = "#fafafa"; ctx.fill(); ctx.strokeStyle = "#e3e3e3"; ctx.lineWidth = 1; ctx.stroke();
@@ -342,13 +551,14 @@ function drawHeader() {
 function drawLegend() {
   const items = [["dot", C.blue, "трафик в ЦОД"], ["dot", C.orange, "трафик из ЦОД"], ["dot", C.green, "точка на основном канале"],
                  ["dot", C.yellow, "точка на резервном канале"], ["dot", C.grey, "узел недоступен"],
-                 ["dash", C.yellow, "резервный канал в работе"], ["dash", C.red, "обрыв канала"]];
+                 ["dash", C.yellow, "резервный канал в работе"], ["dash", C.red, "обрыв канала"], ["dia", C.red, "отклонение от эталона"]];
   const x = mapRect.x + mapRect.w - 200, y = mapRect.y + 14;
   roundRect(x - 10, y - 8, 200, items.length * 18 + 12, 9); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
   ctx.font = `12px ${FONT}`; ctx.textAlign = "left";
   items.forEach(([kind, c, t], i) => {
     const yy = y + 6 + i * 18;
     if (kind === "dot") { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 5, yy, 5, 0, 2 * Math.PI); ctx.fill(); }
+    else if (kind === "dia") { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x + 5, yy - 5); ctx.lineTo(x + 10, yy); ctx.lineTo(x + 5, yy + 5); ctx.lineTo(x, yy); ctx.closePath(); ctx.fill(); }
     else { ctx.strokeStyle = c; ctx.lineWidth = 2.2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x - 2, yy); ctx.lineTo(x + 13, yy); ctx.stroke(); ctx.setLineDash([]); }
     ctx.fillStyle = C.ink; ctx.fillText(t, x + 20, yy + 4);
   });
@@ -365,8 +575,8 @@ function drawEvents() {
   ctx.fillStyle = C.muted; ctx.font = `bold 11px ${FONT}`; ctx.fillText("ЖУРНАЛ СОБЫТИЙ", x + 12, y + 17);
   ev.forEach((e, i) => {
     const yy = y + 35 + i * 17;
-    ctx.font = `12px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(new Date(e.t * 1000).toLocaleTimeString("ru-RU"), x + 12, yy);
-    ctx.fillStyle = { bad: C.red, warn: "#BF8F00", ok: "#548235", head: C.navy }[e.level] || C.ink;
+    ctx.font = `12px ${FONT}`; ctx.fillStyle = C.muted; ctx.fillText(clock(e.t), x + 12, yy);
+    ctx.fillStyle = { bad: C.red, warn: C.amber, ok: "#548235", head: C.navy }[e.level] || C.ink;
     ctx.font = (e.level === "head" ? "bold " : "") + `12px ${FONT}`; ctx.fillText(e.text, x + 74, yy);
   });
 }
@@ -387,7 +597,7 @@ function drawInset() {
   ctx.fillText("карта: Natural Earth", r.x + r.w - 6, r.y + r.h - 6); ctx.textAlign = "left";
 }
 
-// ---------------------------------------------------------------- подсказка по узлу
+// ---------------------------------------------------------------- подсказка по узлу на карте
 function nodeAt(x, y) {
   for (const n of topo.nodes) {
     const p = pos[n.name];
@@ -395,24 +605,27 @@ function nodeAt(x, y) {
   }
   return null;
 }
-const VIA = { primary: "основной канал к своему hub", backup: "резервный канал через соседний регион",
-              up1: "основной канал в ЦОД", up2: "резервный канал в ЦОД" };
-function showTip(n, x, y) {
-  const s = nodeState(n.name) || {};
+function nodeTraffic(name) {
   let rx = 0, tx = 0;
   for (const e of state ? state.edges : []) {
     const [a, b] = e.id.split("|");
-    if (a === n.name) { tx += e.ab; rx += e.ba; } else if (b === n.name) { tx += e.ba; rx += e.ab; }
+    if (a === name) { tx += e.ab; rx += e.ba; } else if (b === name) { tx += e.ba; rx += e.ab; }
   }
-  const role = { core: "ядро ЦОД", hub: "региональный узел", point: "точка присутствия" }[n.role];
-  const reg = topo.regions.find(r => r.code === n.region);
-  const fmt = v => (v / 1e6).toFixed(2).replace(".", ",") + " Мбит/с";
-  tip.innerHTML = `<b>${n.name}</b> · ${role}<br>${reg ? reg.name : "ЦОД"} · ${n.model} · RouterOS ${n.version}<br>` +
+  return { rx, tx };
+}
+function showTip(n, x, y) {
+  const s = nodeState(n.name) || {}, d = det && det.nodes[n.name] ? det.nodes[n.name] : {};
+  const { rx, tx } = nodeTraffic(n.name);
+  const a = d.audit, bad = a ? Object.entries(a.checks).filter(([, [ok]]) => ok === false).length : 0;
+  tip.innerHTML = `<b>${n.name}</b> · ${ROLE[n.role]}<br>${regionName(n.region)} · ${n.model} · RouterOS ${n.version}<br>` +
     `состояние: ${s.up ? "на связи" : "<span style='color:#C00000'>недоступен</span>"}` +
     (n.role !== "core" ? `<br>в ЦОД через: ${s.via ? VIA[s.via] : "нет маршрута"}` : "") +
-    `<br>соседей OSPF: ${s.full ?? "-"}<br>трафик: ↑ ${fmt(tx)}, ↓ ${fmt(rx)}`;
+    (n.role !== "core" ? `<br>задержка до ЦОД: ${d.rtt != null ? num(d.rtt) + " мс" : "-"}` : "") +
+    `<br>CPU: ${d.cpu != null ? d.cpu + " %" : "-"} · соседей OSPF: ${s.full ?? "-"}<br>трафик: ↑ ${bps(tx)}, ↓ ${bps(rx)}` +
+    `<br>эталон: ${!a || !a.at ? "-" : bad ? `<span style='color:#C00000'>отклонений: ${bad}</span>` : "соответствует"}` +
+    `<br><span style="color:#6f6f6f">щелчок - карточка узла</span>`;
   tip.style.display = "block";
-  tip.style.left = Math.min(x + 14, W - 230) + "px"; tip.style.top = Math.min(y + 14, H - 150) + "px";
+  tip.style.left = Math.min(x + 14, W - 240) + "px"; tip.style.top = Math.min(y + 14, H - 210) + "px";
 }
 cv.addEventListener("mousemove", ev => {
   if (!topo) return;
@@ -428,7 +641,7 @@ function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 cv.addEventListener("click", ev => {
   if (!topo) return;
   const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, n = nodeAt(x, y);
-  if (n) { const s = nodeState(n.name); send({ op: "node", name: n.name, on: !!(s && s.paused) }); return; }
+  if (n) { openCard(n.name); return; }
   let best = null, bd = 7;
   for (const e of edges) for (let i = 0; i <= 20; i++) {
     const p = at(e.path, i / 20), d = Math.hypot(p.x - x, p.y - y);
@@ -437,13 +650,15 @@ cv.addEventListener("click", ev => {
   if (best) { const s = edgeState(best.id); send({ op: "edge", id: best.id, mode: s && s.fault ? null : "cut" }); }
 });
 
-document.getElementById("heal").onclick = () => send({ op: "heal" });
-document.getElementById("demo").onclick = () => send({ op: "scenario", key: "demo" });
+$("heal").onclick = () => send({ op: "heal" });
+$("demo").onclick = () => send({ op: "scenario", key: "demo" });
+$("auditNow").onclick = () => { send({ op: "audit" }); $("auditNow").disabled = true; setTimeout(() => $("auditNow").disabled = false, 8000); };
 
 let recorder = null, chunks = [];
-document.getElementById("rec").onclick = ev => {
+$("rec").onclick = ev => {
   const b = ev.currentTarget;
   if (recorder) { recorder.stop(); return; }
+  if (view !== "map") showView("map");
   const mime = ["video/webm;codecs=vp9", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
   recorder = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 });
   chunks = [];
@@ -457,6 +672,352 @@ document.getElementById("rec").onclick = ev => {
   recorder.start(1000); b.classList.add("on"); b.textContent = "■ Остановить и сохранить";
 };
 
+// ---------------------------------------------------------------- вкладки
+function showView(v) {
+  view = v;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+  document.querySelectorAll(".view").forEach(el => el.classList.toggle("on", el.id === "view-" + v));
+  if (v === "map") resize();
+  renderPages();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));
+
+// ---------------------------------------------------------------- графики (SVG без библиотек)
+const charts = {};
+function lineChart(el, opt) {
+  // opt: { t:[сек], series:[{name, color, values, step}], fmt, height, max }
+  const cs = getComputedStyle(el), inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const w = Math.max(Math.floor(inner), 160), h = opt.height || 170, pl = 46, pr = 10, pt = 8, pb = opt.noX ? 6 : 22;
+  const iw = w - pl - pr, ih = h - pt - pb, n = opt.t.length;
+  const all = opt.series.flatMap(s => s.values.filter(v => v != null));
+  let max = Math.max(opt.max || 0, ...all, 0);
+  max = opt.integer ? Math.max(4, Math.ceil(max / 4) * 4) : niceMax(max || 1);
+  const span = n > 1 ? opt.t[n - 1] - opt.t[0] : 0, tfmt = t => span > 600 ? clock(t).slice(0, 5) : clock(t);
+  const X = i => pl + (n > 1 ? i / (n - 1) : 0) * iw, Y = v => pt + ih - v / max * ih;
+  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4, y = Y(v);
+    svg += `<line x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}" stroke="${k ? "#efefef" : "#d6d6d6"}"/>`;
+    svg += `<text x="${pl - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#8a8a8a">${opt.fmt(v, true)}</text>`;
+  }
+  if (n > 1 && !opt.noX) {
+    const ticks = Math.min(5, n - 1);
+    for (let k = 0; k <= ticks; k++) {
+      const i = Math.round((n - 1) * k / ticks);
+      svg += `<text x="${X(i)}" y="${h - 6}" text-anchor="${k === 0 ? "start" : k === ticks ? "end" : "middle"}" font-size="11" fill="#8a8a8a">${tfmt(opt.t[i])}</text>`;
+    }
+  }
+  for (const s of opt.series) {
+    let d = "", pen = false;
+    s.values.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      if (!pen) { d += `M${X(i)},${Y(v)}`; pen = true; }
+      else if (s.step) d += `H${X(i)}V${Y(v)}`;
+      else d += `L${X(i)},${Y(v)}`;
+    });
+    if (s.area && d) {
+      const first = s.values.findIndex(v => v != null), lastI = s.values.length - 1 - [...s.values].reverse().findIndex(v => v != null);
+      svg += `<path d="${d}L${X(lastI)},${Y(0)}L${X(first)},${Y(0)}Z" fill="${s.color}" opacity=".10"/>`;
+    }
+    svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  svg += `<line class="cross" x1="0" x2="0" y1="${pt}" y2="${pt + ih}" stroke="#9a9a9a" stroke-dasharray="3 3" visibility="hidden"/>`;
+  for (const s of opt.series) svg += `<circle class="dot" r="4" fill="${s.color}" stroke="#fff" stroke-width="2" visibility="hidden"/>`;
+  svg += `<rect x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent"/></svg>`;
+  let box = el.querySelector(".plot");
+  if (!box) { box = document.createElement("div"); box.className = "plot"; el.appendChild(box); }
+  box.innerHTML = svg;
+  let tipEl = el.querySelector(".ctip");
+  if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "ctip"; el.appendChild(tipEl); }
+  const svgEl = box.firstChild, rect = svgEl.lastChild, cross = svgEl.querySelector(".cross"), dots = svgEl.querySelectorAll(".dot");
+  const show = mx => {
+    if (n < 1) return;
+    const i = Math.max(0, Math.min(n - 1, Math.round((mx - pl) / iw * (n - 1))));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    opt.series.forEach((s, k) => {
+      const v = s.values[i];
+      if (v == null) { dots[k].setAttribute("visibility", "hidden"); return; }
+      dots[k].setAttribute("cx", X(i)); dots[k].setAttribute("cy", Y(v)); dots[k].setAttribute("visibility", "visible");
+    });
+    tipEl.innerHTML = `<b>${clock(opt.t[i])}</b><br>` + opt.series.map(s =>
+      `<span style="color:${s.color}">●</span> ${esc(s.name)}: <b>${s.values[i] == null ? "нет данных" : opt.fmt(s.values[i])}</b>`).join("<br>");
+    tipEl.style.display = "block";
+    const left = X(i) + 12 + box.offsetLeft, tw = tipEl.offsetWidth;
+    tipEl.style.left = (left + tw > el.clientWidth ? X(i) - tw - 12 + box.offsetLeft : left) + "px";
+    tipEl.style.top = (box.offsetTop + 6) + "px";
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); tipEl.style.display = "none"; };
+  rect.addEventListener("mousemove", ev => { el._mx = ev.offsetX; show(ev.offsetX); });
+  rect.addEventListener("mouseleave", () => { el._mx = null; hide(); });
+  if (el._mx != null) show(el._mx);
+}
+function niceMax(v) {
+  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+function chartCard(id, title, legend) {
+  const el = $(id);
+  if (!el.dataset.ready) {
+    el.innerHTML = `<h3>${esc(title)}</h3><div class="now"></div>` +
+      (legend.length > 1 ? `<div class="legend">${legend.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join("")}</div>` : "");
+    el.dataset.ready = 1;
+  }
+  return el;
+}
+const fmtMbit = (v, axis) => axis ? num(v / 1e6, v / 1e6 >= 10 || v === 0 ? 0 : 1) : num(v / 1e6, 2) + " Мбит/с";
+const fmtMs = (v, axis) => axis ? num(v, v >= 10 || v === 0 ? 0 : 1) : num(v, 2) + " мс";
+const fmtPct = (v, axis) => axis ? Math.round(v) + "" : num(v) + " %";
+const fmtCount = (v, axis) => axis ? (Number.isInteger(v) ? v + "" : num(v)) : Math.round(v) + "";
+const lastVal = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+
+function renderCharts() {
+  if (!det) return;
+  const h = det.history;
+  let el = chartCard("chDc", "Трафик через ЦОД, Мбит/с", []);
+  el.querySelector(".now").textContent = `сейчас ${fmtMbit(lastVal(h.dc) || 0)}, максимум за 15 минут ${fmtMbit(Math.max(0, ...h.dc))}`;
+  lineChart(el, { t: h.t, fmt: fmtMbit, series: [{ name: "через ЦОД", color: C.blue, values: h.dc, area: true }] });
+
+  el = chartCard("chRtt", "Задержка от узлов до ЦОД, мс", [[C.blue, "средняя"], [C.orange, "максимальная"]]);
+  el.querySelector(".now").textContent = `сейчас: средняя ${lastVal(h.rtt) != null ? fmtMs(lastVal(h.rtt)) : "-"}, максимальная ${lastVal(h.rtt_max) != null ? fmtMs(lastVal(h.rtt_max)) : "-"}`;
+  lineChart(el, { t: h.t, fmt: fmtMs, series: [{ name: "средняя", color: C.blue, values: h.rtt }, { name: "максимальная", color: C.orange, values: h.rtt_max }] });
+
+  el = chartCard("chPts", "Точки на резервном канале и без связи с ЦОД", [[C.amber, "на резервном канале"], [C.red, "без связи с ЦОД"]]);
+  el.querySelector(".now").textContent = `сейчас: на резерве ${lastVal(h.backup) ?? 0}, без связи ${lastVal(h.down) ?? 0}`;
+  lineChart(el, { t: h.t, fmt: fmtCount, integer: true, series: [{ name: "на резервном канале", color: C.amber, values: h.backup, step: true },
+                                                          { name: "без связи с ЦОД", color: C.red, values: h.down, step: true }] });
+
+  el = chartCard("chCpu", "Средняя загрузка процессора роутеров, %", []);
+  el.querySelector(".now").textContent = `сейчас ${lastVal(h.cpu) != null ? fmtPct(lastVal(h.cpu)) : "-"}; роутеров на связи ${lastVal(h.up) ?? "-"} из ${topo.nodes.length}`;
+  lineChart(el, { t: h.t, fmt: fmtPct, max: 10, series: [{ name: "средняя загрузка", color: C.blue, values: h.cpu, area: true }] });
+
+  const box = $("chRegions");
+  if (!box.dataset.ready) {
+    box.innerHTML = topo.regions.map(r => `<div class="small" id="rg-${r.code}"><b>${esc(r.name)}</b><span></span></div>`).join("");
+    box.dataset.ready = 1;
+  }
+  const rmax = Math.max(1, ...Object.values(det.regions).flat());
+  for (const r of topo.regions) {
+    const vals = det.regions[r.code] || [], cell = $("rg-" + r.code);
+    cell.querySelector("span").textContent = fmtMbit(lastVal(vals) || 0);
+    lineChart(cell, { t: h.t, fmt: fmtMbit, height: 80, noX: true, max: rmax, series: [{ name: r.name, color: C.blue, values: vals, area: true }] });
+  }
+}
+
+// ---------------------------------------------------------------- таблица узлов
+let sortKey = "order", sortDir = 1;
+const COLS = [
+  { key: "name", title: "Узел", get: n => n.name, html: n => `<b>${n.name}</b>` },
+  { key: "role", title: "Роль", get: n => n.role, html: n => ROLE[n.role] },
+  { key: "region", title: "Регион", get: n => regionName(n.region), html: n => regionName(n.region) },
+  { key: "model", title: "Модель", get: n => n.model, html: n => n.model },
+  { key: "version", title: "RouterOS", get: n => (det && det.nodes[n.name].version) || n.version,
+    html: n => { const v = (det && det.nodes[n.name].version) || n.version; return v.startsWith("6") ? `${v} <span class="pill warn">v6</span>` : v; } },
+  { key: "up", title: "Состояние", get: n => statusOf(n)[0], html: n => { const [, cls, t] = statusOf(n); return `<span class="pill ${cls}">${t}</span>`; } },
+  { key: "via", title: "Канал в ЦОД", get: n => (nodeState(n.name) || {}).via || "", html: n => {
+      if (n.role === "core") return `<span class="muted">-</span>`;
+      const v = (nodeState(n.name) || {}).via; return v ? (v === "backup" || v === "up2" ? `<span class="pill warn">${VIA_SHORT[v]}</span>` : VIA_SHORT[v]) : `<span class="pill bad">нет</span>`; } },
+  { key: "rtt", title: "Задержка", num: true, get: n => d(n).rtt ?? -1, html: n => n.role === "core" ? "-" : d(n).rtt != null ? num(d(n).rtt) + " мс" : "-" },
+  { key: "loss", title: "Потери", num: true, get: n => d(n).loss ?? -1, html: n => n.role === "core" || d(n).loss == null ? "-" : d(n).loss ? `<b style="color:#C00000">${d(n).loss} %</b>` : "0 %" },
+  { key: "cpu", title: "CPU", num: true, get: n => d(n).cpu ?? -1, html: n => d(n).cpu == null ? "-" : `<span class="bar${d(n).cpu > 60 ? " hot" : ""}"><i style="width:${d(n).cpu}%"></i></span>${d(n).cpu} %` },
+  { key: "mem", title: "Память", num: true, get: n => memPct(d(n)) ?? -1, html: n => memPct(d(n)) == null ? "-" : `${memPct(d(n))} % из ${mb(d(n).mem_total)} МБ` },
+  { key: "uptime", title: "Время работы", num: true, get: n => d(n).uptime ?? -1, html: n => uptime(d(n).uptime) },
+  { key: "traffic", title: "Трафик", num: true, get: n => d(n).traffic ?? 0, html: n => bps(d(n).traffic) },
+  { key: "full", title: "OSPF Full", num: true, get: n => (nodeState(n.name) || {}).full ?? 0, html: n => (nodeState(n.name) || {}).full ?? "-" },
+  { key: "audit", title: "Эталон", get: n => auditScore(n.name), html: n => auditPill(n.name) },
+];
+const d = n => (det && det.nodes[n.name]) || {};
+function statusOf(n) {
+  const s = nodeState(n.name) || {};
+  if (s.paused) return [0, "bad", "изолирован"];
+  if (!s.up) return [1, "bad", "недоступен"];
+  if (n.role === "point" && s.via === "backup") return [2, "warn", "на резерве"];
+  if (n.role !== "core" && !s.via) return [1, "bad", "нет пути в ЦОД"];
+  return [3, "ok", "на связи"];
+}
+function auditCounts(name) {
+  const a = det && det.nodes[name] ? det.nodes[name].audit : null;
+  if (!a || !a.at) return null;
+  const v = Object.values(a.checks).map(([ok]) => ok), app = v.filter(x => x !== null);
+  return { ok: app.filter(Boolean).length, all: app.length, error: a.error };
+}
+function auditScore(name) { const c = auditCounts(name); return c ? c.ok - c.all : -99; }
+function auditPill(name) {
+  const c = auditCounts(name);
+  if (!c) return `<span class="pill off">нет данных</span>`;
+  if (c.error && !c.all) return `<span class="pill off">нет связи</span>`;
+  return c.ok === c.all ? `<span class="pill ok">${c.ok} / ${c.all}</span>` : `<span class="pill bad">${c.ok} / ${c.all}</span>`;
+}
+function problems(n) {
+  const [st] = statusOf(n), c = auditCounts(n.name);
+  return st < 3 || (c && c.ok < c.all) || (d(n).loss || 0) > 0;
+}
+
+function renderNodes() {
+  if (!state) return;
+  $("kpisNodes").innerHTML = kpiHtml([...kpis(), ...extraKpis()]);
+  const thead = $("nodesTable").tHead;
+  if (!thead.dataset.ready) {
+    thead.innerHTML = "<tr>" + COLS.map(c => `<th class="sort${c.num ? " num" : ""}" data-k="${c.key}">${c.title}</th>`).join("") + "</tr>";
+    thead.querySelectorAll("th").forEach(th => th.onclick = () => {
+      sortDir = sortKey === th.dataset.k ? -sortDir : 1; sortKey = th.dataset.k; renderNodes();
+    });
+    thead.dataset.ready = 1;
+  }
+  thead.querySelectorAll("th").forEach(th => { const c = COLS.find(c => c.key === th.dataset.k);
+    th.textContent = c.title + (sortKey === c.key ? (sortDir > 0 ? " ▲" : " ▼") : ""); });
+  const q = $("q").value.trim().toLowerCase(), reg = $("fRegion").value, role = $("fRole").value, onlyBad = $("fProblems").checked;
+  let rows = topo.nodes.filter(n => (!q || `${n.name} ${n.model} ${n.version} ${regionName(n.region)}`.toLowerCase().includes(q))
+    && (!reg || n.region === reg) && (!role || n.role === role) && (!onlyBad || problems(n)));
+  const col = COLS.find(c => c.key === sortKey);
+  rows.sort((a, b) => {
+    const ia = topo.nodes.indexOf(a), ib = topo.nodes.indexOf(b);
+    if (!col) return ia - ib;
+    const x = col.get(a), y = col.get(b);
+    return (x < y ? -1 : x > y ? 1 : ia - ib) * sortDir;
+  });
+  $("nodesTable").tBodies[0].innerHTML = rows.map(n => `<tr data-n="${n.name}">` +
+    COLS.map(c => `<td class="${c.num ? "num" : ""}">${c.html(n)}</td>`).join("") + "</tr>").join("");
+  $("nodesNote").textContent = `показано ${rows.length} из ${topo.nodes.length}; с проблемами: ${topo.nodes.filter(problems).length}`;
+}
+$("nodesTable").tBodies[0].onclick = ev => { const tr = ev.target.closest("tr"); if (tr) openCard(tr.dataset.n); };
+["q", "fRegion", "fRole", "fProblems"].forEach(id => $(id).addEventListener("input", renderNodes));
+
+// ---------------------------------------------------------------- эталон
+const SHORT = { backup: "Бэкап", firmware: "Прошивка", dns: "DNS", services: "Services", vlan: "VLAN", ports: "Порты", snmp: "SNMP" };
+function renderAudit() {
+  if (!det || !state) return;
+  const au = auditSummary(), checks = det.checks;
+  const rows = topo.nodes.map(n => ({ n, a: det.nodes[n.name].audit }));
+  const issues = [];
+  for (const { n, a } of rows) for (const [k, title] of checks) {
+    const c = a.checks[k]; if (c && c[0] === false) issues.push({ n: n.name, title, text: c[1] });
+  }
+  const errors = rows.filter(r => r.a.error).length;
+  const lastAt = Math.max(0, ...rows.map(r => r.a.at || 0));
+  $("kpisAudit").innerHTML = kpiHtml([
+    ["Узлов соответствуют эталону", au && au.checked ? `${au.good} / ${au.total}` : "-", !au || !au.checked ? C.muted : au.good < au.total ? C.red : C.green],
+    ["Отклонений от эталона", String(issues.length), issues.length ? C.red : C.green],
+    ["Пунктов проверки на узел", String(checks.length), C.ink],
+    ["Проверок за цикл", String(rows.reduce((s, r) => s + Object.values(r.a.checks).filter(([ok]) => ok !== null).length, 0)), C.ink],
+    ["Узлов без связи при проверке", String(errors), errors ? C.red : C.ink],
+  ]);
+  $("auditWhen").textContent = lastAt ? `последняя проверка в ${clock(lastAt)}, автоматически каждые ${det.audit_every} с` : "первая проверка выполняется";
+  $("checks").innerHTML = checks.map(([k, title, task]) => {
+    const app = rows.filter(r => r.a.checks[k] && r.a.checks[k][0] !== null), ok = app.filter(r => r.a.checks[k][0]).length;
+    const pct = app.length ? ok / app.length * 100 : 0;
+    return `<div class="check"><div class="t">${esc(title)}</div><div class="n">пункт ${task} задачи · ${app.length ? "узлов: " + app.length : "нет данных"}</div>
+      <div class="v" style="color:${ok < app.length ? C.red : "#3B6E22"}">${ok} / ${app.length}</div><div class="meter"><i style="width:${pct}%"></i></div></div>`;
+  }).join("");
+  $("issues").innerHTML = issues.length
+    ? `<h2>Отклонения</h2><ul class="issues">${issues.map(i => `<li><b>${i.n}</b>: ${esc(i.title)} - ${esc(i.text)}</li>`).join("")}</ul>`
+    : (au && au.checked ? `<div class="allgood">Отклонений нет: все проверенные узлы соответствуют эталону по всем пунктам.</div>` : "");
+  const thead = $("auditTable").tHead;
+  thead.innerHTML = `<tr><th>Узел</th><th>Роль</th><th>Регион</th>${checks.map(([k, t, task]) => `<th class="cell" title="${esc(t)}">${SHORT[k] || k}<br><span style="font-weight:400">п. ${task}</span></th>`).join("")}<th>Итог</th><th>Проверено</th></tr>`;
+  $("auditTable").tBodies[0].innerHTML = rows.map(({ n, a }) => `<tr data-n="${n.name}"><td><b>${n.name}</b></td><td>${ROLE[n.role]}</td><td>${regionName(n.region)}</td>` +
+    checks.map(([k, t]) => {
+      const c = a.checks[k];
+      if (!c) return `<td class="cell na">?</td>`;
+      if (c[0] === null) return `<td class="cell na" title="${esc(c[1])}">-</td>`;
+      return c[0] ? `<td class="cell ok" title="${esc(t)}: ${esc(c[1])}">✓</td>` : `<td class="cell bad" title="${esc(t)}: ${esc(c[1])}">✗</td>`;
+    }).join("") + `<td>${auditPill(n.name)}${a.error ? ` <span class="muted" title="${esc(a.error)}">⚠</span>` : ""}</td><td class="muted">${a.at ? clock(a.at) : "-"}</td></tr>`).join("");
+}
+$("auditTable").tBodies[0].onclick = ev => { const tr = ev.target.closest("tr"); if (tr) openCard(tr.dataset.n); };
+
+function renderTabsBadge() {
+  const au = auditSummary(), el = $("auditCount");
+  if (!au || !au.checked) { el.textContent = "-"; el.className = "count"; return; }
+  const bad = au.total - au.good;
+  el.textContent = bad ? bad : "✓"; el.className = "count" + (bad ? "" : " ok");
+  el.title = bad ? `узлов с отклонениями: ${bad}` : "все узлы соответствуют эталону";
+}
+
+// ---------------------------------------------------------------- карточка узла
+let selected = null, cardTimer = null, cardData = null;
+function openCard(name) {
+  selected = name; $("drawer").classList.add("on"); tip.style.display = "none";
+  if (cardData && cardData._name !== name) cardData = null;
+  renderCard(); loadCard();
+  clearInterval(cardTimer); cardTimer = setInterval(loadCard, 2000);
+}
+function closeCard() { selected = null; cardData = null; $("drawer").classList.remove("on"); clearInterval(cardTimer); }
+$("drawerClose").onclick = closeCard;
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeCard(); });
+async function loadCard() {
+  if (!selected) return;
+  const name = selected;
+  try {
+    const r = await fetch("/api/node/" + encodeURIComponent(name));
+    if (!r.ok || name !== selected) return;
+    cardData = await r.json(); cardData._name = name; renderCard();
+  } catch (e) { /* сервер перезапускается - повторим через 2 с */ }
+}
+function primaryEdge(name) {
+  return topo.edges.find(e => (e.a === name || e.b === name) && (e.kind === "primary" || e.kind === "up1"));
+}
+function renderCard() {
+  if (!selected || !topo) return;
+  const n = topo.nodes.find(x => x.name === selected), s = nodeState(n.name) || {}, c = cardData || {};
+  const [, cls, stText] = statusOf(n), pe = s.paused ? null : primaryEdge(n.name), pes = pe ? edgeState(pe.id) : null;
+  const cut = pes && (pes.fault === "cut" || pes.fault === "degraded");
+  const memp = memPct(c);
+  const fullN = (c.neighbors || []).filter(x => x.state.toLowerCase().startsWith("full")).length;
+  let html = `<h1>${n.name}</h1><div class="who">${ROLE[n.role]} · ${regionName(n.region)} · ${n.model} · RouterOS ${esc(c.version || n.version)}
+    <span class="pill ${cls}" style="margin-left:6px">${stText}</span></div>
+    <div class="stats">
+      <div class="stat"><b>${c.cpu != null ? c.cpu + " %" : "-"}</b><span>загрузка CPU</span></div>
+      <div class="stat"><b>${memp != null ? memp + " %" : "-"}</b><span>память${c.mem_total ? `, ${mb(c.mem_total - c.mem_free)} из ${mb(c.mem_total)} МБ` : ""}</span></div>
+      <div class="stat"><b>${uptime(c.uptime)}</b><span>время работы</span></div>
+      <div class="stat"><b>${n.role === "core" ? "-" : c.rtt != null ? num(c.rtt) + " мс" : "-"}</b><span>задержка до ЦОД${c.loss ? `, потери ${c.loss} %` : ""}</span></div>
+      <div class="stat"><b>${n.role === "core" ? "ЦОД" : s.via ? VIA_SHORT[s.via] : "нет"}</b><span>канал в ЦОД</span></div>
+      <div class="stat"><b>${c.neighbors ? `${fullN} / ${c.neighbors.length}` : "-"}</b><span>соседи OSPF Full / всего</span></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn danger" id="cardIso">${s.paused ? "Вернуть узел в сеть" : "Изолировать узел"}</button>
+      ${pe ? `<button class="btn danger" id="cardCut">${cut ? "Восстановить основной канал" : "Оборвать основной канал"}</button>` : ""}
+      <button class="btn" id="cardMap">Показать на карте</button>
+    </div>
+    <h2>Последние 15 минут</h2>
+    <div class="spark" id="spT"><div class="h"><span>Трафик через порты</span><b></b></div></div>
+    ${n.role !== "core" ? `<div class="spark" id="spR"><div class="h"><span>Задержка до ЦОД</span><b></b></div></div>` : ""}
+    <div class="spark" id="spC"><div class="h"><span>Загрузка CPU</span><b></b></div></div>`;
+  html += `<h2>Порты</h2><table class="mini"><thead><tr><th>Порт</th><th>Назначение</th><th>Сосед</th><th>Связь</th>
+    <th class="num">↑ отдаёт</th><th class="num">↓ получает</th><th class="num">Ошибки</th><th class="num">Обрывы</th></tr></thead><tbody>` +
+    (c.ports || []).map(p => `<tr><td><b>${p.name}</b></td><td>${esc(p.title)}</td><td>${esc(p.peer || "-")}</td>
+      <td>${p.disabled ? '<span class="pill off">выкл</span>' : p.running ? '<span class="pill ok">есть</span>' : '<span class="pill bad">нет</span>'}</td>
+      <td class="num">${p.tx != null ? bps(p.tx) : "-"}</td><td class="num">${p.rx != null ? bps(p.rx) : "-"}</td>
+      <td class="num">${p.errors}</td><td class="num">${p.link_downs}</td></tr>`).join("") +
+    (c.ports ? "" : `<tr><td colspan="8" class="muted">загрузка...</td></tr>`) + `</tbody></table>`;
+  html += `<h2>Соседи OSPF</h2><table class="mini"><thead><tr><th>Сосед</th><th>Router ID</th><th>Порт</th><th>Состояние</th><th class="num">Соседство</th></tr></thead><tbody>` +
+    (c.neighbors || []).map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.rid)}</td><td>${esc(x.iface)}</td>
+      <td>${x.state.toLowerCase().startsWith("full") ? '<span class="pill ok">Full</span>' : `<span class="pill off">${esc(x.state)}</span>`}</td>
+      <td class="num">${x.adjacency != null ? uptime(x.adjacency) : "-"}</td></tr>`).join("") +
+    (c.neighbors && !c.neighbors.length ? `<tr><td colspan="5" class="muted">соседей нет</td></tr>` : "") + `</tbody></table>
+    <div class="hint" style="margin-top:4px">2-Way - нормальное состояние между двумя точками сегмента: полное соседство они держат только с hub.</div>`;
+  const a = c.audit;
+  html += `<h2>Эталон</h2>` + (!a || !a.at ? `<div class="hint">проверка ещё не выполнялась</div>` :
+    `<ul class="checklist">${det.checks.map(([k, t, task]) => {
+      const r = a.checks[k];
+      const mark = !r ? "?" : r[0] === null ? `<span class="muted">-</span>` : r[0] ? `<b style="color:#3B6E22">✓</b>` : `<b style="color:#C00000">✗</b>`;
+      return `<li>${mark}<span>${esc(t)} <span class="muted">(п. ${task})</span></span><small>${esc(r ? r[1] : "нет данных")}</small></li>`;
+    }).join("")}</ul><div class="hint" style="margin-top:6px">проверено в ${clock(a.at)}${a.error ? `; последняя попытка: ${esc(a.error)}` : ""}</div>`);
+  $("drawerBody").innerHTML = html;
+  $("cardIso").onclick = () => send({ op: "node", name: n.name, on: !!s.paused });
+  if (pe) $("cardCut").onclick = () => send({ op: "edge", id: pe.id, mode: cut ? null : "cut" });
+  $("cardMap").onclick = () => showView("map");
+  if (c.history) {
+    const h = c.history;
+    const put = (id, values, fmt, color, max) => {
+      const el = $(id); if (!el) return;
+      el.querySelector("b").textContent = lastVal(values) != null ? fmt(lastVal(values)) : "-";
+      lineChart(el, { t: h.t, fmt, height: 96, max, series: [{ name: el.querySelector("span").textContent, color, values, area: true }] });
+    };
+    put("spT", h.traffic, fmtMbit, C.blue);
+    put("spR", h.rtt, fmtMs, C.orange, 5);
+    put("spC", h.cpu, fmtPct, C.navy, 10);
+  }
+}
+
+// ---------------------------------------------------------------- данные
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onmessage = m => {
@@ -465,30 +1026,46 @@ function connect() {
     document.querySelectorAll("#scenarios button, #demo").forEach(b => b.disabled = busy);
     document.querySelectorAll("#scenarios .card").forEach(c =>
       c.classList.toggle("active", busy && state.scenario.endsWith(c.dataset.title)));
+    const live = $("live"); live.classList.remove("off"); live.querySelector("span").textContent = "данные " + clock(state.t);
   };
-  ws.onclose = () => setTimeout(connect, 1500);
+  ws.onclose = () => { $("live").classList.add("off"); $("live").querySelector("span").textContent = "нет связи с сервером"; setTimeout(connect, 1500); };
 }
+
+let pageTick = 0;
+function renderPages() {
+  renderTabsBadge();
+  if (view === "nodes") renderNodes();
+  else if (view === "audit") renderAudit();
+  else if (view === "charts") renderCharts();
+}
+async function loadDetails() {
+  try { det = await (await fetch("/api/details")).json(); } catch (e) { /* повтор через 3 с */ }
+  renderPages();
+}
+setInterval(loadDetails, 3000);
+setInterval(() => { if (view === "nodes") renderNodes(); if (selected && !cardData) renderCard(); }, 1000);
 
 function facts() {
   const by = (f) => topo.nodes.filter(f).length;
   const items = [[by(n => n.role === "point"), "точек присутствия"], [by(n => n.role === "hub"), "региональных узлов"],
                  [topo.edges.length, "каналов на карте"], [by(n => n.version.startsWith("6")), "точек на RouterOS 6"]];
-  document.getElementById("facts").innerHTML = items.map(([v, t]) => `<div class="fact"><b>${v}</b><span>${t}</span></div>`).join("");
+  $("facts").innerHTML = items.map(([v, t]) => `<div class="fact"><b>${v}</b><span>${t}</span></div>`).join("");
 }
 
 Promise.all([fetch("/api/topology").then(r => r.json()), fetch("/static/geo.json").then(r => r.json())]).then(([t, g]) => {
   topo = t; geo = g; resize(); facts();
-  const box = document.getElementById("scenarios");
+  $("fRegion").innerHTML += t.regions.map(r => `<option value="${r.code}">${esc(r.name)}</option>`).join("");
+  const box = $("scenarios");
   for (const s of t.scenarios.filter(s => s.key !== "demo")) {
-    const d = document.createElement("div");
-    d.className = "card"; d.dataset.title = s.title;
-    d.innerHTML = `<b>${s.title}</b><button>Запустить</button><p>${s.about}</p>`;
-    d.querySelector("button").onclick = () => send({ op: "scenario", key: s.key });
-    box.appendChild(d);
+    const el = document.createElement("div");
+    el.className = "card"; el.dataset.title = s.title;
+    el.innerHTML = `<b>${s.title}</b><button>Запустить</button><p>${s.about}</p>`;
+    el.querySelector("button").onclick = () => send({ op: "scenario", key: s.key });
+    box.appendChild(el);
   }
-  connect();
+  connect(); loadDetails();
 });
-window.addEventListener("resize", resize);
+window.addEventListener("resize", () => { resize(); renderPages(); });
 requestAnimationFrame(frame);
 </script>
 </body>
