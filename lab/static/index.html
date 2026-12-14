@@ -122,6 +122,14 @@
   .small b { font-size:12.5px; }
   .small span { float:right; font-size:12px; color:var(--muted); }
   svg text { font-family:"Segoe UI", Calibri, sans-serif; }
+  svg.ico { vertical-align:middle; flex:none; }
+  #drawer h1 svg.ico { vertical-align:-7px; margin-right:4px; }
+  .roles { display:grid; gap:8px; }
+  .roleitem { display:grid; grid-template-columns:40px 1fr; gap:2px 10px; align-items:center; background:var(--card);
+              border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .roleitem svg { grid-row:span 2; justify-self:center; }
+  .roleitem b { font-size:13.5px; }
+  .roleitem span { font-size:12px; color:var(--muted); line-height:1.35; }
   /* карточка узла */
   #drawer { position:absolute; top:44px; right:0; bottom:0; width:580px; max-width:100%; background:#fff;
             border-left:1px solid var(--line); box-shadow:-8px 0 24px rgba(0,0,0,.10); overflow-y:auto; display:none; z-index:10;
@@ -219,6 +227,8 @@
     <li>Отказы делаются по-настоящему: обрыв и деградация канала (netem на порту), изоляция узла, ошибочное правило firewall.</li>
     <li>Двойник сети поднимается одной командой и масштабируется генератором до полной сети 140 точек.</li>
   </ul>
+  <h2>Обозначения</h2>
+  <div class="roles" id="roles"></div>
   <h2>Вид карты</h2>
   <label><input type="checkbox" id="labels" checked> Подписи точек</label>
   <label><input type="checkbox" id="backup" checked> Резервные каналы</label>
@@ -316,7 +326,7 @@ function layout() {
   }
   // ЦОД: блок к востоку от Екатеринбурга, в пустом месте карты
   const dc = proj(70.5, 59.6), city = proj(topo.dc_city.lon, topo.dc_city.lat);
-  dcBox = { x: dc.x - 62, y: dc.y - 30, w: 124, h: 60, city };
+  dcBox = { x: dc.x - 66, y: dc.y - 34, w: 132, h: 80, city };
   const cores = topo.nodes.filter(n => n.role === "core");
   cores.forEach((n, i) => pos[n.name] = { x: dc.x + (i - (cores.length - 1) / 2) * 52, y: dc.y + 6 });
   edges = topo.edges.map(e => ({ ...e, path: edgePath(e) }));
@@ -427,9 +437,11 @@ function drawDc() {
   const b = dcBox;
   ctx.setLineDash([3, 4]); ctx.strokeStyle = "#9a9a9a"; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(b.city.x, b.city.y); ctx.lineTo(b.x, b.y + b.h / 2); ctx.stroke(); ctx.setLineDash([]);
-  roundRect(b.x, b.y, b.w, b.h, 10); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
+  roundRect(b.x, b.y, b.w, b.h, 10); ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.fill();
   ctx.strokeStyle = C.navy; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.font = `bold 12px ${FONT}`; ctx.fillStyle = C.navy; ctx.textAlign = "center";
+  roundRect(b.x, b.y, b.w, 22, 10); ctx.fillStyle = C.navy; ctx.fill();          // шапка «здания»
+  ctx.fillRect(b.x, b.y + 12, b.w, 10);
+  ctx.font = `bold 12px ${FONT}`; ctx.fillStyle = "#fff"; ctx.textAlign = "center";
   ctx.fillText("ЦОД · " + topo.dc_city.name, b.x + b.w / 2, b.y + 15);
 }
 
@@ -438,28 +450,84 @@ function auditBad(name) {
   return a && Object.values(a.checks).some(([ok]) => ok === false);
 }
 
+// ---------------------------------------------------------------- значки узлов
+// Одна геометрия для карты (canvas) и для страниц (SVG). "C" - цвет состояния узла.
+const W1 = "#fff", WA = "rgba(255,255,255,0.28)";
+const ICONS = {
+  core: [   // ядро ЦОД: серверная стойка с тремя блоками и индикаторами
+    { t: "rect", x: -10, y: -13, w: 20, h: 26, r: 3, fill: "C", stroke: W1, lw: 1.6 },
+    ...[0, 1, 2].flatMap(i => [{ t: "rect", x: -7, y: -10 + i * 7.5, w: 14, h: 5, r: 1, fill: WA },
+                              { t: "circle", cx: 4.2, cy: -7.5 + i * 7.5, r: 1.3, fill: "#9BE15D" },
+                              { t: "line", x1: -5, y1: -7.5 + i * 7.5, x2: 1.5, y2: -7.5 + i * 7.5, stroke: W1, lw: 1 }]),
+  ],
+  hub: [    // региональный узел: классический значок маршрутизатора
+    { t: "circle", cx: 0, cy: 0, r: 11, fill: "C", stroke: W1, lw: 1.6 },
+    { t: "line", x1: -7, y1: 0, x2: 7, y2: 0, stroke: W1, lw: 1.8 },
+    { t: "line", x1: 0, y1: -7, x2: 0, y2: 7, stroke: W1, lw: 1.8 },
+    { t: "poly", pts: [[-7.5, 0], [-4.3, -2.8], [-4.3, 2.8]], fill: W1 }, { t: "poly", pts: [[7.5, 0], [4.3, -2.8], [4.3, 2.8]], fill: W1 },
+    { t: "poly", pts: [[0, -7.5], [-2.8, -4.3], [2.8, -4.3]], fill: W1 }, { t: "poly", pts: [[0, 7.5], [-2.8, 4.3], [2.8, 4.3]], fill: W1 },
+  ],
+  point: [  // точка присутствия: офисный роутер с портами
+    { t: "rect", x: -8.5, y: -6, w: 17, h: 12, r: 2.5, fill: "C", stroke: W1, lw: 1.5 },
+    ...[0, 1, 2, 3].map(i => ({ t: "rect", x: -6.2 + i * 3.4, y: 0.6, w: 2.4, h: 2.8, r: 0.4, fill: W1 })),
+    { t: "circle", cx: -5, cy: -2.6, r: 1.1, fill: W1 }, { t: "circle", cx: -1.8, cy: -2.6, r: 1.1, fill: WA },
+  ],
+};
+const RING = { core: 17, hub: 14, point: 10 };     // радиус обводки выбора и отказа
+
+function drawIcon(role, x, y, color, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  for (const g of ICONS[role]) {
+    ctx.beginPath();
+    if (g.t === "rect") roundRect(g.x, g.y, g.w, g.h, g.r);
+    else if (g.t === "circle") ctx.arc(g.cx, g.cy, g.r, 0, 2 * Math.PI);
+    else if (g.t === "line") { ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.x2, g.y2); }
+    else if (g.t === "poly") { g.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath(); }
+    if (g.fill) { ctx.fillStyle = g.fill === "C" ? color : g.fill; ctx.fill(); }
+    if (g.stroke) { ctx.strokeStyle = g.stroke; ctx.lineWidth = g.lw; ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
+function iconSvg(role, color, size = 20) {
+  const body = ICONS[role].map(g => {
+    const f = g.fill ? `fill="${g.fill === "C" ? color : g.fill}"` : `fill="none"`;
+    const st = g.stroke ? ` stroke="${g.stroke}" stroke-width="${g.lw}"` : "";
+    if (g.t === "rect") return `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="${g.r}" ${f}${st}/>`;
+    if (g.t === "circle") return `<circle cx="${g.cx}" cy="${g.cy}" r="${g.r}" ${f}${st}/>`;
+    if (g.t === "line") return `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}"${st}/>`;
+    return `<polygon points="${g.pts.map(q => q.join(",")).join(" ")}" ${f}${st}/>`;
+  }).join("");
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="-14 -14 28 28" aria-hidden="true">${body}</svg>`;
+}
+
+function nodeColor(n) {
+  const s = nodeState(n.name) || { up: false };
+  if (!s.up) return C.grey;
+  if (n.role === "point") return s.via === "backup" ? C.yellow : s.via ? C.green : C.red;
+  return n.role === "core" ? C.navy : C.blue;
+}
+
 function drawNodes(now) {
   const labels = $("labels").checked;
   for (const n of topo.nodes) {
     const p = pos[n.name], s = nodeState(n.name) || { up: false };
-    const r = n.role === "core" ? 13 : n.role === "hub" ? 10 : 5.5;
-    let fill = n.role === "core" ? C.navy : n.role === "hub" ? C.blue : C.green;
-    if (n.role === "point" && s.up) fill = s.via === "backup" ? C.yellow : s.via ? C.green : C.red;
-    if (!s.up) fill = C.grey;
-    ctx.beginPath();
-    if (n.role === "core") roundRect(p.x - r, p.y - r * 0.8, 2 * r, 1.6 * r, 4); else ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
-    ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
-    if (!s.up) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.red; ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
-    if (hover === n.name || selected === n.name) { ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
+    const r = n.role === "core" ? 13 : n.role === "hub" ? 11 : 6, ring = RING[n.role];
+    if (hover === n.name || selected === n.name) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, ring, 0, 2 * Math.PI); ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.stroke();
+    }
+    drawIcon(n.role, p.x, p.y, nodeColor(n));
+    if (!s.up) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.red; ctx.beginPath(); ctx.arc(p.x, p.y, ring + 2, 0, 2 * Math.PI); ctx.stroke(); }
     if (s.up && auditBad(n.name)) {          // отклонение от эталона: маленький красный ромб
-      const x = p.x + r * 0.9, y = p.y - r * 0.9;
+      const x = p.x + ring * 0.75, y = p.y - ring * 0.75;
       ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 4.5, y); ctx.lineTo(x, y + 4.5); ctx.lineTo(x - 4.5, y); ctx.closePath();
       ctx.fillStyle = C.red; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke();
     }
     if (s.badge) {
       ctx.lineWidth = 3; ctx.strokeStyle = { wait: C.grey, work: C.yellow, done: C.green, fail: C.red }[s.badge];
       ctx.globalAlpha = s.badge === "work" ? 0.5 + 0.5 * Math.sin(now / 120) : 1;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, 0, 2 * Math.PI); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, ring + 3, 0, 2 * Math.PI); ctx.stroke(); ctx.globalAlpha = 1;
     }
     ctx.textBaseline = "middle";
     if (n.role === "core") {
@@ -470,7 +538,7 @@ function drawNodes(now) {
     } else if (labels) {
       const c = Math.cos(p.a), s2 = Math.sin(p.a);
       ctx.font = `10.5px ${FONT}`; ctx.fillStyle = C.muted; ctx.textAlign = c > 0.3 ? "left" : c < -0.3 ? "right" : "center";
-      halo(n.name.slice(4) + (n.version.startsWith("6") ? " v6" : ""), p.x + c * 11, p.y + s2 * 11);
+      halo(n.name.slice(4) + (n.version.startsWith("6") ? " v6" : ""), p.x + c * 14, p.y + s2 * 13);
     }
     ctx.textBaseline = "alphabetic";
   }
@@ -549,15 +617,17 @@ function drawHeader() {
 }
 
 function drawLegend() {
-  const items = [["dot", C.blue, "трафик в ЦОД"], ["dot", C.orange, "трафик из ЦОД"], ["dot", C.green, "точка на основном канале"],
-                 ["dot", C.yellow, "точка на резервном канале"], ["dot", C.grey, "узел недоступен"],
+  const items = [["core", C.navy, "ядро ЦОД"], ["hub", C.blue, "региональный узел"],
+                 ["point", C.green, "точка на основном канале"], ["point", C.yellow, "точка на резервном канале"],
+                 ["point", C.grey, "узел недоступен"], ["dot", C.blue, "трафик в ЦОД"], ["dot", C.orange, "трафик из ЦОД"],
                  ["dash", C.yellow, "резервный канал в работе"], ["dash", C.red, "обрыв канала"], ["dia", C.red, "отклонение от эталона"]];
-  const x = mapRect.x + mapRect.w - 200, y = mapRect.y + 14;
-  roundRect(x - 10, y - 8, 200, items.length * 18 + 12, 9); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
+  const x = mapRect.x + mapRect.w - 206, y = mapRect.y + 14;
+  roundRect(x - 10, y - 8, 206, items.length * 18 + 12, 9); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
   ctx.font = `12px ${FONT}`; ctx.textAlign = "left";
   items.forEach(([kind, c, t], i) => {
     const yy = y + 6 + i * 18;
-    if (kind === "dot") { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 5, yy, 5, 0, 2 * Math.PI); ctx.fill(); }
+    if (ICONS[kind]) drawIcon(kind, x + 5, yy, c, kind === "core" ? 0.6 : kind === "hub" ? 0.7 : 0.85);
+    else if (kind === "dot") { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 5, yy, 4, 0, 2 * Math.PI); ctx.fill(); }
     else if (kind === "dia") { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x + 5, yy - 5); ctx.lineTo(x + 10, yy); ctx.lineTo(x + 5, yy + 5); ctx.lineTo(x, yy); ctx.closePath(); ctx.fill(); }
     else { ctx.strokeStyle = c; ctx.lineWidth = 2.2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x - 2, yy); ctx.lineTo(x + 13, yy); ctx.stroke(); ctx.setLineDash([]); }
     ctx.fillStyle = C.ink; ctx.fillText(t, x + 20, yy + 4);
@@ -807,7 +877,7 @@ function renderCharts() {
 let sortKey = "order", sortDir = 1;
 const COLS = [
   { key: "name", title: "Узел", get: n => n.name, html: n => `<b>${n.name}</b>` },
-  { key: "role", title: "Роль", get: n => n.role, html: n => ROLE[n.role] },
+  { key: "role", title: "Роль", get: n => n.role, html: n => `${iconSvg(n.role, nodeColor(n), 18)} ${ROLE[n.role]}` },
   { key: "region", title: "Регион", get: n => regionName(n.region), html: n => regionName(n.region) },
   { key: "model", title: "Модель", get: n => n.model, html: n => n.model },
   { key: "version", title: "RouterOS", get: n => (det && det.nodes[n.name].version) || n.version,
@@ -961,7 +1031,7 @@ function renderCard() {
   const cut = pes && (pes.fault === "cut" || pes.fault === "degraded");
   const memp = memPct(c);
   const fullN = (c.neighbors || []).filter(x => x.state.toLowerCase().startsWith("full")).length;
-  let html = `<h1>${n.name}</h1><div class="who">${ROLE[n.role]} · ${regionName(n.region)} · ${n.model} · RouterOS ${esc(c.version || n.version)}
+  let html = `<h1>${iconSvg(n.role, nodeColor(n), 34)} ${n.name}</h1><div class="who">${ROLE[n.role]} · ${regionName(n.region)} · ${n.model} · RouterOS ${esc(c.version || n.version)}
     <span class="pill ${cls}" style="margin-left:6px">${stText}</span></div>
     <div class="stats">
       <div class="stat"><b>${c.cpu != null ? c.cpu + " %" : "-"}</b><span>загрузка CPU</span></div>
@@ -1045,6 +1115,17 @@ async function loadDetails() {
 setInterval(loadDetails, 3000);
 setInterval(() => { if (view === "nodes") renderNodes(); if (selected && !cardData) renderCard(); }, 1000);
 
+function roles() {
+  const models = role => [...new Set(topo.nodes.filter(n => n.role === role).map(n => n.model))].join(", ");
+  const count = role => topo.nodes.filter(n => n.role === role).length;
+  const items = [
+    ["core", C.navy, "Ядро ЦОД", `${count("core")} шт., ${models("core")}. Центр обработки данных, к ядрам сходятся все регионы; адрес сервисов ЦОД есть на обоих.`],
+    ["hub", C.blue, "Региональный узел", `${count("hub")} шт., ${models("hub")}. Маршрутизатор в областном центре: каналы ко всем точкам региона и к обоим ядрам.`],
+    ["point", C.green, "Точка присутствия", `${count("point")} шт., ${models("point")}. Роутер офиса или площадки: основной канал к своему узлу и резервный к соседнему.`],
+  ];
+  $("roles").innerHTML = items.map(([r, c, t, d]) => `<div class="roleitem">${iconSvg(r, c, 34)}<b>${t}</b><span>${esc(d)}</span></div>`).join("");
+}
+
 function facts() {
   const by = (f) => topo.nodes.filter(f).length;
   const items = [[by(n => n.role === "point"), "точек присутствия"], [by(n => n.role === "hub"), "региональных узлов"],
@@ -1053,7 +1134,7 @@ function facts() {
 }
 
 Promise.all([fetch("/api/topology").then(r => r.json()), fetch("/static/geo.json").then(r => r.json())]).then(([t, g]) => {
-  topo = t; geo = g; resize(); facts();
+  topo = t; geo = g; resize(); facts(); roles();
   $("fRegion").innerHTML += t.regions.map(r => `<option value="${r.code}">${esc(r.name)}</option>`).join("");
   const box = $("scenarios");
   for (const s of t.scenarios.filter(s => s.key !== "demo")) {
