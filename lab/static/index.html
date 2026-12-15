@@ -153,6 +153,20 @@
   .checklist { list-style:none; padding:0; margin:0; }
   .checklist li { display:grid; grid-template-columns:22px 1fr; gap:2px 6px; padding:5px 0; border-bottom:1px solid #f2f2f2; font-size:13px; }
   .checklist li small { grid-column:2; color:var(--muted); font-size:12px; }
+  body.noaside { grid-template-columns:1fr; }
+  body.noaside aside { display:none; }
+  nav .side { align-self:center; margin-left:12px; font:inherit; font-size:12.5px; padding:4px 10px; border:1px solid var(--line);
+              border-radius:7px; background:#fff; cursor:pointer; color:var(--muted); }
+  nav .side:hover { color:var(--navy); border-color:var(--navy); }
+  .chg { white-space:normal !important; font-size:12.5px; line-height:1.45; }
+  .chg .add { color:#3B6E22; } .chg .del { color:var(--red); text-decoration:line-through; text-decoration-color:rgba(192,0,0,.45); }
+  .chg .add::before { content:"+ "; font-weight:700; } .chg .del::before { content:"− "; font-weight:700; }
+  details.cfg { border:1px solid #eee; border-radius:8px; margin-bottom:6px; }
+  details.cfg summary { cursor:pointer; padding:6px 10px; font-size:13px; font-weight:600; display:flex; justify-content:space-between; }
+  details.cfg summary span { font-weight:400; color:var(--muted); font-size:12px; }
+  details.cfg ul { padding:0 10px 8px 26px; font-size:12.5px; }
+  .sess { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .sess div { background:var(--warnbg); border-radius:8px; padding:6px 10px; font-size:13px; }
   @media (max-width: 900px) { body { grid-template-columns:1fr; grid-template-rows:70vh 1fr; }
     aside { border-left:0; border-top:1px solid var(--line); } .charts { grid-template-columns:1fr; } }
 </style>
@@ -163,8 +177,10 @@
     <button data-view="map" class="on">Карта сети</button>
     <button data-view="nodes">Узлы</button>
     <button data-view="audit">Соответствие эталону<span class="count" id="auditCount">-</span></button>
+    <button data-view="changes">Изменения<span class="count ok" id="chgCount">0</span></button>
     <button data-view="charts">Графики</button>
     <span class="live off" id="live"><i></i><span>нет данных</span></span>
+    <button class="side" id="sideToggle" title="Скрыть или показать панель сценариев">Скрыть панель ▸</button>
   </nav>
   <div id="view-map" class="view on"><canvas id="cv"></canvas><div id="tip"></div></div>
 
@@ -192,6 +208,19 @@
     <div class="checks" id="checks"></div>
     <div id="issues"></div>
     <div class="wrap"><table class="grid" id="auditTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div id="view-changes" class="view page">
+    <h1>Изменения конфигурации</h1>
+    <div class="sub">Каждые 30 с сервер снимает с узлов ключевые разделы конфигурации: пользователи, IP Services, DNS, SNMP, firewall, адреса, маршруты, OSPF, бридж и VLAN, порты, планировщик, скрипты, обновления. Разница с прошлым снимком попадает сюда: что добавлено, что удалено, когда и кем (по истории изменений роутера). Перезагрузки определяются по сбросу времени работы.</div>
+    <div class="kpis" id="kpisChanges"></div>
+    <div id="sessBox"></div>
+    <div class="toolbar">
+      <input type="search" id="cq" placeholder="Поиск: узел, раздел, строка">
+      <select id="cKind"><option value="">Все события</option><option value="config">Изменения настроек</option><option value="reboot">Перезагрузки</option></select>
+      <span class="note" id="chgNote"></span>
+    </div>
+    <div class="wrap"><table class="grid" id="chgTable"><thead><tr><th>Время</th><th>Узел</th><th>Раздел</th><th>Что изменилось</th><th>Кем</th></tr></thead><tbody></tbody></table></div>
   </div>
 
   <div id="view-charts" class="view page">
@@ -748,6 +777,7 @@ function showView(v) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   document.querySelectorAll(".view").forEach(el => el.classList.toggle("on", el.id === "view-" + v));
   if (v === "map") resize();
+  if (v === "changes") loadChanges();
   renderPages();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));
@@ -894,6 +924,10 @@ const COLS = [
   { key: "traffic", title: "Трафик", num: true, get: n => d(n).traffic ?? 0, html: n => bps(d(n).traffic) },
   { key: "full", title: "OSPF Full", num: true, get: n => (nodeState(n.name) || {}).full ?? 0, html: n => (nodeState(n.name) || {}).full ?? "-" },
   { key: "audit", title: "Эталон", get: n => auditScore(n.name), html: n => auditPill(n.name) },
+  { key: "chg", title: "Изменения за час", num: true, get: n => (d(n).changes || {}).hour || 0,
+    html: n => { const c = d(n).changes || {}; return c.hour ? `<span class="pill warn">${c.hour}</span>` : `<span class="muted">0</span>`; } },
+  { key: "sess", title: "Сеансы админов", num: true, get: n => (d(n).sessions || []).length,
+    html: n => { const x = d(n).sessions || []; return x.length ? `<span class="pill warn" title="${esc(x.map(s => s.name + " через " + s.via).join(", "))}">${x.length}</span>` : `<span class="muted">0</span>`; } },
 ];
 const d = n => (det && det.nodes[n.name]) || {};
 function statusOf(n) {
@@ -1070,7 +1104,30 @@ function renderCard() {
       const mark = !r ? "?" : r[0] === null ? `<span class="muted">-</span>` : r[0] ? `<b style="color:#3B6E22">✓</b>` : `<b style="color:#C00000">✗</b>`;
       return `<li>${mark}<span>${esc(t)} <span class="muted">(п. ${task})</span></span><small>${esc(r ? r[1] : "нет данных")}</small></li>`;
     }).join("")}</ul><div class="hint" style="margin-top:6px">проверено в ${clock(a.at)}${a.error ? `; последняя попытка: ${esc(a.error)}` : ""}</div>`);
+  const cfg = c.config || {}, info = cfg.info || {}, mine = (c.changes || []).slice().reverse();
+  html += `<h2>Изменения конфигурации</h2>` + (mine.length
+    ? `<table class="mini"><tbody>${mine.slice(0, 8).map(x => `<tr><td class="muted">${clock(x.t)}</td><td>${x.kind === "reboot" ? '<span class="pill bad">перезагрузка</span>' : esc(x.section)}</td><td class="chg">${changeLines(x)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="hint">${cfg.at ? "с начала наблюдения настройки узла не менялись" : "первый снимок ещё не снят"}</div>`);
+  const nonApi = (info.sessions || []).filter(x => x.via !== "api"), apiN = (info.sessions || []).length - nonApi.length;
+  html += `<h2>Сеансы и безопасность</h2><div class="hint" style="margin-bottom:6px">часы роутера: ${esc(info.clock || "-")} ·
+    неудачных входов в журнале: ${info.login_failures ?? "-"} · сеансов API (сервер и Ansible): ${apiN}</div>` +
+    (nonApi.length ? `<table class="mini"><thead><tr><th>Пользователь</th><th>Через</th><th>Адрес</th><th>С</th></tr></thead><tbody>${nonApi.map(x =>
+      `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.via)}</td><td>${esc(x.address || "-")}</td><td>${esc(x.when)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="hint">администраторы через Winbox, SSH или веб сейчас не подключены</div>`);
+  html += `<h2>История изменений на роутере</h2>` + ((info.history || []).length
+    ? `<table class="mini"><tbody>${info.history.slice().reverse().map(h => `<tr><td class="muted">${esc(h.time)}</td><td>${esc(h.by)}</td><td>${esc(h.action)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="hint">записей нет</div>`);
+  html += `<h2>Журнал роутера: ошибки и предупреждения</h2>` + ((info.log || []).length
+    ? `<table class="mini"><tbody>${info.log.slice().reverse().map(l => `<tr><td class="muted">${esc(l.time)}</td><td class="muted">${esc(l.topics)}</td><td style="white-space:normal">${esc(l.message)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="hint">ошибок и предупреждений нет</div>`);
+  html += `<h2>Настройки узла</h2>` + (cfg.sections
+    ? Object.entries(cfg.sections).map(([k, v]) => `<details class="cfg"><summary>${esc(k)}<span>${v.length ? plural(v.length, "строка", "строки", "строк") : "пусто"}</span></summary>
+        <ul>${v.map(x => `<li>${esc(x)}</li>`).join("") || "<li class='muted'>нет записей</li>"}</ul></details>`).join("") +
+      `<div class="hint">снимок снят в ${clock(cfg.at)}</div>`
+    : `<div class="hint">снимок ещё не снят</div>`);
+  const open = [...document.querySelectorAll("#drawerBody details.cfg[open] summary")].map(x => x.firstChild.textContent);
   $("drawerBody").innerHTML = html;
+  document.querySelectorAll("#drawerBody details.cfg").forEach(dl => { if (open.includes(dl.querySelector("summary").firstChild.textContent)) dl.open = true; });
   $("cardIso").onclick = () => send({ op: "node", name: n.name, on: !!s.paused });
   if (pe) $("cardCut").onclick = () => send({ op: "edge", id: pe.id, mode: cut ? null : "cut" });
   $("cardMap").onclick = () => showView("map");
@@ -1103,11 +1160,69 @@ function connect() {
 
 let pageTick = 0;
 function renderPages() {
-  renderTabsBadge();
+  renderTabsBadge(); renderTabsBadgeChanges();
   if (view === "nodes") renderNodes();
   else if (view === "audit") renderAudit();
   else if (view === "charts") renderCharts();
+  else if (view === "changes") renderChanges();
 }
+let changes = [];
+async function loadChanges() {
+  try { changes = (await (await fetch("/api/changes")).json()).items; } catch (e) { /* повтор */ }
+  if (view === "changes") renderChanges();
+}
+setInterval(() => { if (view === "changes") loadChanges(); }, 3000);
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
+}
+function changeLines(c) {
+  const lim = 12, rows = [...c.removed.map(x => `<div class="del">${esc(x)}</div>`), ...c.added.map(x => `<div class="add">${esc(x)}</div>`)];
+  return rows.slice(0, lim).join("") + (rows.length > lim ? `<div class="muted">и ещё ${rows.length - lim}</div>` : "");
+}
+function renderChanges() {
+  if (!det || !topo) return;
+  const hour = Date.now() / 1000 - 3600, items = changes;
+  const sessions = topo.nodes.flatMap(n => (d(n).sessions || []).map(x => ({ ...x, node: n.name })));
+  const fails = topo.nodes.reduce((a, n) => a + (d(n).login_failures || 0), 0);
+  $("kpisChanges").innerHTML = kpiHtml([
+    ["Изменений за час", String(items.filter(c => c.t > hour && c.kind === "config").length), C.ink],
+    ["Узлов с изменениями за час", String(new Set(items.filter(c => c.t > hour).map(c => c.node)).size), C.ink],
+    ["Перезагрузок", String(items.filter(c => c.kind === "reboot").length), items.some(c => c.kind === "reboot") ? C.red : C.ink],
+    ["Сеансов администраторов", String(sessions.length), sessions.length ? C.amber : C.ink],
+    ["Неудачных входов в журналах", String(fails), fails ? C.red : C.ink],
+    ["Наблюдение ведётся с", det.watch_since ? clock(det.watch_since) : "-", C.ink],
+  ]);
+  $("sessBox").innerHTML = sessions.length
+    ? `<h2>Сейчас подключены (кроме API сервера)</h2><div class="sess">${sessions.map(x => `<div><b>${x.node}</b>: ${esc(x.name)} через ${esc(x.via)}${x.address ? " с " + esc(x.address) : ""}, с ${esc(x.when)}</div>`).join("")}</div>` : "";
+  const q = $("cq").value.trim().toLowerCase(), kind = $("cKind").value;
+  const rows = items.filter(c => (!kind || c.kind === kind) &&
+    (!q || `${c.node} ${c.section} ${c.added.join(" ")} ${c.removed.join(" ")}`.toLowerCase().includes(q))).slice().reverse();
+  $("chgTable").tBodies[0].innerHTML = rows.length ? rows.map(c => `<tr data-n="${c.node}"><td>${clock(c.t)}</td><td><b>${c.node}</b></td>
+    <td>${c.kind === "reboot" ? '<span class="pill bad">перезагрузка</span>' : esc(c.section)}</td><td class="chg">${changeLines(c)}</td>
+    <td class="chg muted">${esc(c.by || (c.kind === "reboot" ? "" : "автор не найден в истории роутера"))}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="muted" style="padding:14px">Изменений пока нет: с начала наблюдения настройки узлов не менялись.</td></tr>`;
+  $("chgNote").textContent = `записей: ${rows.length} из ${items.length}`;
+}
+$("chgTable").tBodies[0].onclick = ev => { const tr = ev.target.closest("tr[data-n]"); if (tr) openCard(tr.dataset.n); };
+["cq", "cKind"].forEach(id => $(id).addEventListener("input", renderChanges));
+
+function renderTabsBadgeChanges() {
+  if (!det) return;
+  const n = Object.values(det.nodes).reduce((a, x) => a + ((x.changes || {}).hour || 0), 0), el = $("chgCount");
+  el.textContent = n; el.className = "count" + (n ? "" : " ok"); el.title = `изменений за последний час: ${n}`;
+}
+
+// ---------------------------------------------------------------- скрытие боковой панели (для скриншотов)
+function setAside(hidden) {
+  document.body.classList.toggle("noaside", hidden);
+  $("sideToggle").textContent = hidden ? "◂ Показать панель" : "Скрыть панель ▸";
+  localStorage.setItem("noaside", hidden ? "1" : "");
+  resize(); renderPages();
+}
+$("sideToggle").onclick = () => setAside(!document.body.classList.contains("noaside"));
+if (new URLSearchParams(location.search).has("clean") || localStorage.getItem("noaside")) document.body.classList.add("noaside");
+
 async function loadDetails() {
   try { det = await (await fetch("/api/details")).json(); } catch (e) { /* повтор через 3 с */ }
   renderPages();

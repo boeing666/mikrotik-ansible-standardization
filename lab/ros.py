@@ -220,17 +220,109 @@ def audit(api, expect, point):
     return res
 
 
+def _rows(api, cmd):
+    try:
+        return run(api, cmd)
+    except TrapError:
+        return ()
+
+
+def _flags(r, *pairs):
+    """Строка вида «ключ=значение» только для заданных и непустых полей."""
+    out = []
+    for key, title in pairs:
+        v = r.get(key)
+        if v in (None, "", False):
+            continue
+        out.append(title if v is True else f"{title}={v}")
+    return " ".join(out)
+
+
+def config_snapshot(api, v7):
+    """Ключевые разделы конфигурации в виде строк: по разнице двух снимков видно, что поменяли.
+
+    Пароли и учётные данные почты не читаются.
+    """
+    import hashlib
+    sec = {}
+    sec["Имя узла"] = [str(_rows(api, "/system/identity/print")[0].get("name", ""))]
+    sec["Пользователи"] = [f"{u.get('name')} группа={u.get('group')} вход с={u.get('address') or 'любого адреса'}"
+                           + (" выключен" if u.get("disabled") else "") for u in _rows(api, "/user/print")]
+    sec["IP Services"] = [f"{s.get('name')} порт={s.get('port')} доступ={s.get('available-from') or s.get('address') or 'всем'}"
+                          + (" выключен" if s.get("disabled") else "")
+                          for s in _rows(api, "/ip/service/print") if not s.get("dynamic")]
+    dns = _rows(api, "/ip/dns/print")[0]
+    sec["DNS"] = [f"серверы={dns.get('servers') or '-'}", f"запросы извне={'да' if dns.get('allow-remote-requests') else 'нет'}"]
+    snmp = _rows(api, "/snmp/print")[0]
+    sec["SNMP"] = [f"включён={'да' if snmp.get('enabled') else 'нет'} трапы={snmp.get('trap-target') or '-'}"] + [
+        f"сообщество {c.get('name')} адреса={c.get('addresses')} " + ("чтение и запись" if c.get("write-access") else "чтение")
+        + (" выключено" if c.get("disabled") else "") for c in _rows(api, "/snmp/community/print")]
+    for path, title in (("/ip/firewall/filter/print", "Firewall: фильтр"), ("/ip/firewall/nat/print", "Firewall: NAT")):
+        sec[title] = [f"{i + 1}. " + _flags(r, ("chain", "цепочка"), ("action", "действие"), ("protocol", "протокол"),
+                                            ("src-address", "откуда"), ("dst-address", "куда"), ("dst-port", "порт"),
+                                            ("in-interface", "вход"), ("comment", "комментарий"), ("disabled", "выключено"))
+                      for i, r in enumerate(_rows(api, path)) if not r.get("dynamic")]
+    sec["IP-адреса"] = [f"{a.get('address')} на {a.get('interface')}" + (" выключен" if a.get("disabled") else "")
+                        for a in _rows(api, "/ip/address/print") if not a.get("dynamic")]
+    sec["Статические маршруты"] = [f"{r.get('dst-address')} через {r.get('gateway')} дистанция={r.get('distance')}"
+                                   + (" выключен" if r.get("disabled") else "")
+                                   for r in _rows(api, "/ip/route/print") if r.get("static") or (not r.get("dynamic") and not r.get("connect") and not r.get("ospf"))]
+    if v7:
+        sec["OSPF"] = [_flags(t, ("interfaces", "порты"), ("area", "зона"), ("cost", "стоимость"), ("type", "тип"),
+                              ("passive", "пассивный"), ("disabled", "выключен"))
+                       for t in _rows(api, "/routing/ospf/interface-template/print")]
+    else:
+        sec["OSPF"] = ([f"сеть {n.get('network')} зона={n.get('area')}" for n in _rows(api, "/routing/ospf/network/print")]
+                       + [_flags(i, ("interface", "порт"), ("cost", "стоимость"), ("network-type", "тип"), ("passive", "пассивный"))
+                          for i in _rows(api, "/routing/ospf/interface/print") if not i.get("dynamic")])
+    sec["Бридж и VLAN"] = ([f"бридж {b.get('name')} фильтрация VLAN={'да' if b.get('vlan-filtering') else 'нет'}"
+                            for b in _rows(api, "/interface/bridge/print")]
+                           + [f"VLAN {v.get('vlan-id')} {v.get('name')} на {v.get('interface')}" for v in _rows(api, "/interface/vlan/print")]
+                           + [f"порт {p.get('interface')} в {p.get('bridge')} pvid={p.get('pvid')}" for p in _rows(api, "/interface/bridge/port/print")
+                              if not p.get("dynamic")])
+    sec["Порты"] = [f"{i.get('name')} выключен" for i in _rows(api, "/interface/print")
+                    if i.get("type") == "ether" and i.get("disabled")] or ["все порты включены"]
+    sec["Планировщик"] = [f"{s.get('name')} каждые {s.get('interval')} с {s.get('start-time')}" + (" выключено" if s.get("disabled") else "")
+                          for s in _rows(api, "/system/scheduler/print")]
+    sec["Скрипты"] = [f"{s.get('name')} (текст {hashlib.sha1(str(s.get('source', '')).encode()).hexdigest()[:8]})"
+                      for s in _rows(api, "/system/script/print")]
+    upd = _rows(api, "/system/package/update/print")[0]
+    ntp = _rows(api, "/system/ntp/client/print")[0]
+    sec["Обновления и время"] = [f"канал обновлений={upd.get('channel')}", f"версия={upd.get('installed-version')}",
+                                 f"NTP={'включён' if ntp.get('enabled') else 'выключен'}"]
+    return {k: sorted(v) for k, v in sec.items()}
+
+
+def config_info(api):
+    """Оперативные сведения для карточки: сеансы, история изменений на роутере, ошибки в журнале."""
+    sessions = [{"name": s.get("name"), "via": s.get("via"), "address": s.get("address"), "when": s.get("when")}
+                for s in _rows(api, "/user/active/print")]
+    history = [{"action": h.get("action"), "by": h.get("by"), "time": h.get("time")}
+               for h in _rows(api, "/system/history/print")][-8:]
+    log = [{"time": r.get("time"), "topics": r.get("topics"), "message": r.get("message")}
+           for r in _rows(api, "/log/print")
+           if re.search(r"error|critical|warning", str(r.get("topics", ""))) and "account" not in str(r.get("topics", ""))][-10:]
+    fails = sum(1 for r in _rows(api, "/log/print") if "login failure" in str(r.get("message", "")))
+    clock = _rows(api, "/system/clock/print")[0]
+    return {"sessions": sessions, "history": history, "log": log, "login_failures": fails,
+            "clock": f"{clock.get('date')} {clock.get('time')}"}
+
+
 def audit_host(args):
-    """Проверка одного узла в отдельном процессе: (имя, пункты или None, ошибка или None)."""
-    name, expect, point = args
+    """Проверка одного узла в отдельном процессе: эталон, снимок конфигурации и оперативные сведения.
+
+    Возвращает (имя, пункты эталона или None, снимок или None, сведения или None, ошибка или None).
+    """
+    name, expect, point, v7 = args
     try:
         api = connect(name, timeout=3)
         try:
-            return name, {k: [ok, text] for k, (ok, text) in audit(api, expect, point).items()}, None
+            checks = {k: [ok, text] for k, (ok, text) in audit(api, expect, point).items()}
+            return name, checks, config_snapshot(api, v7), config_info(api), None
         finally:
             api.close()
     except Exception as e:
-        return name, None, f"нет связи ({type(e).__name__})"
+        return name, None, None, None, f"нет связи ({type(e).__name__})"
 
 
 def route_iface(api, dst, ifaces):

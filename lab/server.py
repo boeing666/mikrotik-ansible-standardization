@@ -188,6 +188,37 @@ PORTS = {n: port_info(node) for n, node in NODES.items()}
 DETAIL = {n: {} for n in NODES}                 # ресурсы, задержка, соседи, порты
 AUDIT = {n: {"at": None, "checks": {}, "error": None} for n in NODES}
 AUDIT_NOW = threading.Event()
+CONFIG = {n: {"at": None, "sections": None, "info": None} for n in NODES}   # последний снимок конфигурации
+CHANGES = []                                    # журнал изменений конфигурации и перезагрузок, новые в конце
+CHANGES_LEN = 500
+
+
+def record_change(name, section, added=(), removed=(), by=None, kind="config"):
+    item = {"t": time.time(), "node": name, "section": section, "added": list(added), "removed": list(removed),
+            "by": by, "kind": kind}
+    with S.lock:
+        CHANGES.append(item)
+        del CHANGES[:-CHANGES_LEN]
+    return item
+
+
+def diff_config(name, old, new, old_info, info):
+    """Сравнить два снимка конфигурации узла и записать изменения по разделам.
+
+    Автор берётся из /system history роутера, только если там появились новые записи:
+    изменения через API RouterOS в эту историю не попадают.
+    """
+    seen = {(h.get("time"), h.get("action")) for h in (old_info or {}).get("history") or []}
+    fresh = [h for h in (info or {}).get("history") or [] if (h.get("time"), h.get("action")) not in seen]
+    by = "; ".join(f"{h.get('by') or '?'}: {h.get('action')}" for h in fresh) or None
+    changed = []
+    for section in sorted(set(old) | set(new)):
+        a, b = set(old.get(section, [])), set(new.get(section, []))
+        if a != b:
+            record_change(name, section, sorted(b - a), sorted(a - b), by)
+            changed.append(f"{section} (+{len(b - a)} -{len(a - b)})")
+    if changed:
+        S.event(f"{name}: изменена конфигурация - {', '.join(changed)}", "warn")
 
 
 def ring():
@@ -202,7 +233,7 @@ HIST_NODE = {n: {"traffic": ring(), "rtt": ring(), "cpu": ring()} for n in NODES
 
 def detail_poller(name):
     """Раз в 5 с: ресурсы, соседи OSPF, порты и задержка до ЦОД (отдельное соединение API)."""
-    node, api = NODES[name], None
+    node, api, last_uptime = NODES[name], None, None
     time.sleep(hash(name) % 50 / 10)            # разнести опросы по времени
     while True:
         t0 = time.time()
@@ -214,6 +245,10 @@ def detail_poller(name):
             d["ports"] = ros.ports(api)
             d["rtt"], d["loss"] = ros.ping(api, TOPO["dc"]) if node["role"] != "core" else (None, None)
             d["at"] = t0
+            if last_uptime is not None and d["uptime"] is not None and d["uptime"] + 30 < last_uptime:
+                record_change(name, "Перезагрузка", [f"узел перезагрузился, работал {round(last_uptime / 60)} мин"], kind="reboot")
+                S.event(f"{name}: перезагрузка (время работы сбросилось)", "bad")
+            last_uptime = d["uptime"]
             with S.lock:
                 DETAIL[name] = d
         except Exception:
@@ -236,10 +271,17 @@ def auditor():
     while True:
         manual = AUDIT_NOW.is_set()
         AUDIT_NOW.clear()
-        jobs = [(n, EXPECT, NODES[n]["role"] == "point") for n in NODES]
+        jobs = [(n, EXPECT, NODES[n]["role"] == "point", ros.is_v7(NODES[n])) for n in NODES]
         results = {}
-        for name, checks, error in pool.map(ros.audit_host, jobs):
+        for name, checks, snap, info, error in pool.map(ros.audit_host, jobs):
             now = time.time()
+            if snap is not None:
+                old = CONFIG[name]["sections"]
+                if old is not None:
+                    diff_config(name, old, snap, CONFIG[name]["info"], info)
+                with S.lock:
+                    CONFIG[name] = {"at": now, "sections": snap, "info": info,
+                                    "since": CONFIG[name].get("since") or now}
             res = ({"at": now, "checks": checks, "error": None} if checks is not None
                    else dict(AUDIT[name], at=now, error=error))
             bad = sorted(k for k, (ok, _) in res["checks"].items() if ok is False)
@@ -306,7 +348,14 @@ def details():
             nodes[n]["full"] = len(s["full"])
             nodes[n]["traffic"] = round(sum(rx + tx for rx, tx in s["rates"].values()))
             nodes[n]["audit"] = AUDIT[n]
+            mine = [c for c in CHANGES if c["node"] == n]
+            info = CONFIG[n]["info"] or {}
+            nodes[n]["changes"] = {"count": len(mine), "last": mine[-1]["t"] if mine else None,
+                                   "hour": sum(1 for c in mine if c["t"] > time.time() - 3600)}
+            nodes[n]["sessions"] = [x for x in info.get("sessions", []) if x.get("via") != "api"]
+            nodes[n]["login_failures"] = info.get("login_failures")
         return {"t": time.time(), "nodes": nodes, "checks": CHECKS, "expect": EXPECT, "audit_every": AUDIT_EVERY,
+                "changes_total": len(CHANGES), "watch_since": min((c["since"] for c in CONFIG.values() if c.get("since")), default=None),
                 "history": {k: list(v) for k, v in HIST.items()},
                 "regions": {k: list(v) for k, v in HIST_REGION.items()}}
 
@@ -321,6 +370,8 @@ def node_details(name):
             rx, tx = s["rates"].get(ether, (None, None))
             ports.append({"name": ether, **info, **st, "rx": rx, "tx": tx})
         d["ports"] = ports
+        d["config"] = CONFIG[name]
+        d["changes"] = [c for c in CHANGES if c["node"] == name][-30:]
         d.update(up=s["up"], via=s["via"], paused=s["paused"], audit=AUDIT[name],
                  history={"t": list(HIST["t"]), **{k: list(v) for k, v in HIST_NODE[name].items()}})
         return d
@@ -603,6 +654,12 @@ async def api_node(request):
                              dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
+async def api_changes(_):
+    with S.lock:
+        items = list(CHANGES)
+    return web.json_response({"t": time.time(), "items": items}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
 async def ws(request):
     sock = web.WebSocketResponse(heartbeat=20)
     await sock.prepare(request)
@@ -655,6 +712,7 @@ def main():
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/api/topology", topology), web.get("/ws", ws),
                     web.get("/api/details", api_details), web.get("/api/node/{name}", api_node),
+                    web.get("/api/changes", api_changes),
                     web.static("/static", STATIC)])
     web.run_app(app, port=8080, print=None)
 
