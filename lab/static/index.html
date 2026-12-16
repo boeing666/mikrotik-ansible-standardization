@@ -28,6 +28,8 @@
   .view.on { display:block; }
   #view-map { position:relative; }
   canvas { display:block; width:100%; height:100%; }
+  #bg { position:absolute; inset:0; pointer-events:none; }
+  #cv { position:relative; }
   .page { overflow-y:auto; padding:18px 22px 30px; height:100%; }
   .page h1 { font-size:20px; margin:0 0 3px; }
   .page .sub { font-size:13px; color:var(--muted); margin-bottom:14px; }
@@ -182,7 +184,7 @@
     <span class="live off" id="live"><i></i><span>нет данных</span></span>
     <button class="side" id="sideToggle" title="Скрыть или показать панель сценариев">Скрыть панель ▸</button>
   </nav>
-  <div id="view-map" class="view on"><canvas id="cv"></canvas><div id="tip"></div></div>
+  <div id="view-map" class="view on"><canvas id="bg"></canvas><canvas id="cv"></canvas><div id="tip"></div></div>
 
   <div id="view-nodes" class="view page">
     <h1>Узлы сети</h1>
@@ -262,6 +264,7 @@
   <label><input type="checkbox" id="labels" checked> Подписи точек</label>
   <label><input type="checkbox" id="backup" checked> Резервные каналы</label>
   <label><input type="checkbox" id="inset" checked> Вся Россия в углу</label>
+  <label><input type="checkbox" id="anim" checked> Анимация трафика</label>
   <h2>Вручную</h2>
   <div class="hint">Щелчок по узлу открывает его карточку: ресурсы, порты, соседи OSPF, проверка эталона, графики; оттуда узел можно изолировать.
     Щелчок по каналу обрывает или восстанавливает его.</div>
@@ -272,11 +275,12 @@ const C = { blue:"#4472C4", orange:"#ED7D31", green:"#70AD47", yellow:"#FFC000",
             grey:"#A5A5A5", line:"#B4B4B4", ink:"#262626", muted:"#6f6f6f", land:"#F6F5F0", landEdge:"#C9C6BC",
             other:"#EFEFEF", otherEdge:"#DCDCDC", sea:"#F3F7FB", amber:"#BF8F00" };
 const FONT = "Segoe UI, Calibri, sans-serif";
-const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), tip = document.getElementById("tip");
+const cv = document.getElementById("cv"), tip = document.getElementById("tip");
+const bg = document.getElementById("bg"), bgx = bg.getContext("2d", { alpha: false });
+let ctx = cv.getContext("2d");      // let: на время отрисовки слоя подменяется контекстом слоя
 let topo = null, geo = null, state = null, det = null, ws = null, W = 0, H = 0, dpr = 1, view = "map";
-let pos = {}, edges = [], particles = [], mapRect = null, proj = null, insetProj = null, dcBox = null, hover = null;
-const acc = {};
-const BIT_PER_DOT = 48000, SPEED = 180;
+let pos = {}, edges = [], mapRect = null, proj = null, insetProj = null, dcBox = null, hover = null;
+const FLOW_MIN = 2000, FLOW_MAX = 5e6;   // бит/с: ниже минимума поток не рисуется, на максимуме самый толстый и быстрый
 const VIEW = { lon: [27, 88], lat: [50.2, 62.5] };          // европейская часть, Урал, Западная Сибирь
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -331,7 +335,8 @@ function resize() {
   W = r.width; H = r.height;
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (topo && geo) layout();
+  for (const k in layers) delete layers[k];
+  if (topo && geo) { layout(); drawBackground(); }
 }
 
 function layout() {
@@ -380,13 +385,35 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
   if (view === "map" && topo && geo && mapRect) {
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-    drawMap(); spawn(dt);
+    if (recorder) ctx.drawImage(bg, 0, 0, W, H);     // видео пишется только с основного canvas: подложку добавляем в кадр
+    else ctx.clearRect(0, 0, W, H);
     ctx.save(); ctx.beginPath(); ctx.rect(mapRect.x, mapRect.y, mapRect.w, mapRect.h); ctx.clip();
-    drawEdges(); drawParticles(dt); drawDc(); drawNodes(now); ctx.restore();
-    drawHeader(); drawLegend(); drawEvents(); if ($("inset").checked) drawInset();
+    drawEdges(); if ($("anim").checked) drawFlows(dt); drawDc(); drawNodes(now); ctx.restore();
+    drawHeader(); drawLegend(); drawEvents(); if ($("inset").checked) { const r = insetProj.rect; layer("inset", { x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 }, drawInset); }
   }
   requestAnimationFrame(frame);
+}
+
+// Подложка карты лежит в отдельном canvas под основным: браузер накладывает её сам, кадр её не перерисовывает.
+// Миникарта рисуется один раз в небольшой canvas размером со свой прямоугольник и дальше только копируется.
+const layers = {};
+function offscreen(rect, draw) {
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(rect.w * dpr); c.height = Math.ceil(rect.h * dpr);
+  const main = ctx;
+  ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, -rect.x * dpr, -rect.y * dpr);
+  try { draw(); } finally { ctx = main; }
+  return c;
+}
+function layer(name, rect, draw) {
+  const c = layers[name] || (layers[name] = offscreen(rect, draw));
+  ctx.drawImage(c, rect.x, rect.y, rect.w, rect.h);
+}
+function drawBackground() {
+  bg.width = cv.width; bg.height = cv.height;
+  const main = ctx;
+  ctx = bgx; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  try { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); drawMap(); } finally { ctx = main; }
 }
 
 function poly(rings, f, fill, stroke, lw) {
@@ -406,20 +433,6 @@ function drawMap() {
 }
 const xy = p => [p.x, p.y];
 
-function spawn(dt) {
-  if (!state) return;
-  for (const e of edges) {
-    const s = edgeState(e.id);
-    if (!s || !s.up) continue;
-    for (const [dir, b] of [["ab", s.ab], ["ba", s.ba]]) {
-      const key = e.id + dir;
-      acc[key] = (acc[key] || Math.random()) + b * dt / BIT_PER_DOT;
-      while (acc[key] >= 1) { acc[key] -= 1; particles.push({ e, dir, t: 0 }); }
-    }
-  }
-  if (particles.length > 5000) particles.splice(0, particles.length - 5000);
-}
-
 function strokePath(path) {
   ctx.beginPath(); ctx.moveTo(path.p.x, path.p.y);
   if (path.c) ctx.quadraticCurveTo(path.c.x, path.c.y, path.q.x, path.q.y); else ctx.lineTo(path.q.x, path.q.y);
@@ -431,10 +444,12 @@ function drawEdges() {
     const s = edgeState(e.id) || { up: false, ab: 0, ba: 0 };
     const busy = s.ab + s.ba > 20000;
     if (e.kind === "backup" && !showBackup && !busy && !s.fault) continue;
-    const load = Math.min((s.ab + s.ba) / 5e6, 1);
+    // без анимации нагрузку показывают толщина и насыщенность линии (логарифмически, 2 кбит/с .. 5 Мбит/с)
+    const load = Math.max(0, Math.min(Math.log(Math.max(s.ab + s.ba, FLOW_MIN) / FLOW_MIN) / Math.log(FLOW_MAX / FLOW_MIN), 1));
+    const anim = $("anim").checked;
     strokePath(e.path);
-    let color = e.kind === "backup" ? (busy ? C.yellow : "#cfcfcf") : C.line;
-    let width = e.kind === "backup" ? (busy ? 2 : 1) : 1.2 + load * 3.5, dash = e.kind === "backup" ? [4, 4] : [];
+    let color = e.kind === "backup" ? (busy ? C.yellow : "#cfcfcf") : anim ? `rgba(150,160,175,${(0.35 + 0.3 * load).toFixed(2)})` : `rgba(68,114,196,${(0.3 + 0.55 * load).toFixed(2)})`;
+    let width = e.kind === "backup" ? (busy ? 2 : 1) : anim ? 1.2 + load * 2 : 1.3 + load * 4, dash = e.kind === "backup" ? [4, 4] : [];
     if (s.fault === "degraded") { color = C.yellow; dash = [8, 4]; width = 3.5; }
     if (!s.up || s.fault === "cut") { color = C.red; dash = [6, 5]; width = 2.2; }
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
@@ -446,20 +461,38 @@ function cross(p) {
   ctx.moveTo(p.x - 6, p.y - 6); ctx.lineTo(p.x + 6, p.y + 6); ctx.moveTo(p.x + 6, p.y - 6); ctx.lineTo(p.x - 6, p.y + 6); ctx.stroke();
 }
 
-function drawParticles(dt) {
-  const keep = [];
-  for (const pt of particles) {
-    const s = edgeState(pt.e.id);
-    if (!s || !s.up) continue;
-    pt.t += SPEED * dt / Math.max(pt.e.path.len, 1);
-    if (pt.t >= 1) continue;
-    const p = at(pt.e.path, pt.dir === "ab" ? pt.t : 1 - pt.t);
-    ctx.fillStyle = pt.dir === "ab" ? C.blue : C.orange;
-    ctx.globalAlpha = s.fault === "degraded" ? 0.4 : 0.9;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 2.3, 0, 2 * Math.PI); ctx.fill();
-    keep.push(pt);
+// Поток трафика: по каждому каналу две бегущие пунктирные линии, в ЦОД (синяя) и из ЦОД (оранжевая),
+// разнесённые в стороны от оси канала. Толщина и скорость пунктира растут с трафиком (логарифмически).
+function shifted(path, d) {
+  const dx = path.q.x - path.p.x, dy = path.q.y - path.p.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * d, ny = dx / l * d;
+  const m = o => o && { x: o.x + nx, y: o.y + ny };
+  return { p: m(path.p), q: m(path.q), c: m(path.c) };
+}
+
+const FLOW_GAP = 26;                       // шаг между точками потока, px: рисунок постоянный, чтобы не прыгал при обновлении данных
+function drawFlows(dt) {
+  if (!state) return;
+  ctx.lineCap = "round"; ctx.setLineDash([0.01, FLOW_GAP]);       // штрих нулевой длины с круглым концом = круглая точка
+  const ease = Math.min(1, dt * 1.5);                             // толщина и скорость догоняют новое значение плавно, ~1 с
+  for (const e of edges) {
+    const s = edgeState(e.id);
+    if (!e.flow || e.flow.src !== e.path)
+      e.flow = { src: e.path, ab: shifted(e.path, 2.4), ba: shifted(e.path, -2.4), ph: { ab: 0, ba: 0 }, k: { ab: 0, ba: 0 } };
+    for (const dir of ["ab", "ba"]) {
+      const b = s && s.up ? s[dir] : 0;
+      const target = b < FLOW_MIN ? 0 : Math.min(Math.log(b / FLOW_MIN) / Math.log(FLOW_MAX / FLOW_MIN), 1);
+      const k = e.flow.k[dir] += (target - e.flow.k[dir]) * ease;
+      if (k < 0.03) continue;
+      e.flow.ph[dir] = (e.flow.ph[dir] + (18 + 42 * k) * dt) % (FLOW_GAP * 40);
+      strokePath(e.flow[dir]);
+      ctx.lineDashOffset = dir === "ab" ? -e.flow.ph[dir] : e.flow.ph[dir];   // ab: от a к b по ходу пути
+      ctx.strokeStyle = dir === "ab" ? C.blue : C.orange;
+      ctx.globalAlpha = Math.min(1, k * 4) * (s && s.fault === "degraded" ? 0.4 : 0.55 + 0.35 * k);
+      ctx.lineWidth = 2.6 + 2.4 * k;
+      ctx.stroke();
+    }
   }
-  ctx.globalAlpha = 1; particles = keep;
+  ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1; ctx.lineCap = "butt";
 }
 
 function drawDc() {
@@ -648,7 +681,8 @@ function drawHeader() {
 function drawLegend() {
   const items = [["core", C.navy, "ядро ЦОД"], ["hub", C.blue, "региональный узел"],
                  ["point", C.green, "точка на основном канале"], ["point", C.yellow, "точка на резервном канале"],
-                 ["point", C.grey, "узел недоступен"], ["dot", C.blue, "трафик в ЦОД"], ["dot", C.orange, "трафик из ЦОД"],
+                 ["point", C.grey, "узел недоступен"], ...($("anim").checked ? [["flow", C.blue, "трафик в ЦОД"], ["flow", C.orange, "трафик из ЦОД"]]
+                                        : [["load", C.blue, "нагрузка канала (толщина)"]]),
                  ["dash", C.yellow, "резервный канал в работе"], ["dash", C.red, "обрыв канала"], ["dia", C.red, "отклонение от эталона"]];
   const x = mapRect.x + mapRect.w - 206, y = mapRect.y + 14;
   roundRect(x - 10, y - 8, 206, items.length * 18 + 12, 9); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fill();
@@ -656,7 +690,11 @@ function drawLegend() {
   items.forEach(([kind, c, t], i) => {
     const yy = y + 6 + i * 18;
     if (ICONS[kind]) drawIcon(kind, x + 5, yy, c, kind === "core" ? 0.6 : kind === "hub" ? 0.7 : 0.85);
-    else if (kind === "dot") { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 5, yy, 4, 0, 2 * Math.PI); ctx.fill(); }
+    else if (kind === "load") {
+      ctx.fillStyle = "rgba(68,114,196,0.75)"; ctx.beginPath();
+      ctx.moveTo(x - 2, yy - 0.7); ctx.lineTo(x + 14, yy - 2.8); ctx.lineTo(x + 14, yy + 2.8); ctx.lineTo(x - 2, yy + 0.7); ctx.closePath(); ctx.fill();
+    }
+    else if (kind === "flow") { ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.setLineDash([0.01, 7]); ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 1, yy); ctx.lineTo(x + 14, yy); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = "butt"; }
     else if (kind === "dia") { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x + 5, yy - 5); ctx.lineTo(x + 10, yy); ctx.lineTo(x + 5, yy + 5); ctx.lineTo(x, yy); ctx.closePath(); ctx.fill(); }
     else { ctx.strokeStyle = c; ctx.lineWidth = 2.2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x - 2, yy); ctx.lineTo(x + 13, yy); ctx.stroke(); ctx.setLineDash([]); }
     ctx.fillStyle = C.ink; ctx.fillText(t, x + 20, yy + 4);
