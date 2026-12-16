@@ -1,27 +1,56 @@
-# Стандартизация сетевых устройств: MikroTik + Ansible + GitHub + Zabbix
+# Стандартизация сетевых устройств MikroTik
 
-Плейбуки Ansible, которые приводят маршрутизаторы MikroTik к единой настройке: бэкап на почту, обновление прошивки, DNS, доступ к IP Services, бридж и VLAN, SNMP. Проверены на цифровом двойнике сети: 29 маршрутизаторов MikroTik CHR (RouterOS 6 и 7) в Docker, Zabbix и веб-панель с картой сети.
+**MikroTik RouterOS · Ansible · Zabbix · Docker**
 
-Подробное описание: [MANUAL.md](MANUAL.md).
+Плейбуки Ansible приводят маршрутизаторы MikroTik к единой эталонной настройке: бэкап на почту, обновление прошивки, DNS, доступ к IP Services, бридж и VLAN, SNMP. Плейбуки проверены на цифровом двойнике сети. В двойнике 29 маршрутизаторов MikroTik CHR на RouterOS 6 и 7, все в Docker, к ним подключены Zabbix и веб-панель мониторинга.
 
-## Что нужно
+![Панель мониторинга: карта сети](assets/screenshots/map.png)
 
-- Docker Desktop, 16 ГБ памяти и больше (29 роутеров занимают около 8 ГБ).
-- Для своей сети: доступ к роутерам по API RouterOS (порт 8728 или 8729) с машины, где запускается Ansible.
+## Состав
 
-## Где что прописать
+| Компонент | Назначение |
+|---|---|
+| `ansible/` | 11 плейбуков по пунктам задачи, инвентарь двойника и конвертер реестра устройств для рабочей сети |
+| `chr/` | Образ MikroTik CHR (RouterOS 6.49 и 7.25) на QEMU для Docker |
+| `lab/` | Генератор топологии, начальная настройка роутеров, сервер и страница панели мониторинга |
+| `zabbix/` | Приём SNMP-трапов для Zabbix 7.0 |
 
-1. `ansible/.env`: скопировать из `ansible/.env.example` и заполнить.
-   - `ROS_USER`, `ROS_PASSWORD`: учётная запись на роутерах.
-   - `SMTP_SERVER`, `SMTP_USER`, `SMTP_PASSWORD`, `BACKUP_EMAIL_TO`: куда и через какой сервер слать бэкапы.
-   - `ZABBIX_URL` и `ZABBIX_TOKEN` (или `ZABBIX_USER` и `ZABBIX_PASSWORD`): если роутеры нужно добавить в Zabbix.
+## Архитектура
 
-   Остальные параметры (DNS, VLAN, SNMP, канал прошивки) уже заданы по решениям заказчика, менять их не обязательно.
-2. `.env` в корне (необязательно): `MT_ACCOUNT` и `MT_PASSWORD` от mikrotik.com, чтобы получить пробную лицензию CHR на 60 дней. Без неё каждый порт роутера ограничен 1 Мбит/с.
+```mermaid
+flowchart LR
+    A["Ansible<br/>сервер управления"] -- "API RouterOS" --> C1
+    A -- "API RouterOS" --> C2
+    subgraph DC["ЦОД"]
+        C1["core-1"]
+        C2["core-2"]
+    end
+    C1 --- H["9 региональных узлов<br/>hub-регион"]
+    C2 --- H
+    H -- "основной канал" --- P["точки<br/>регион-NN"]
+    H -. "резервный канал" .- P
+    Z["Zabbix<br/>10.0.1.34"] -- "SNMP v2c" --> H
+    Z -- "SNMP v2c" --> P
+    L["Панель<br/>мониторинга"] -- "API RouterOS" --> H
+```
 
-Оба файла `.env` в git не попадают.
+Маршрутизация OSPF. У каждой точки основной канал к своему региональному узлу и резервный к соседнему. Адрес сервисов ЦОД есть на обоих ядрах.
 
-## Запуск двойника сети
+## Настройка
+
+1. Скопировать `ansible/.env.example` в `ansible/.env` и заполнить:
+   - `ROS_USER`, `ROS_PASSWORD` - учётная запись на роутерах;
+   - `SMTP_SERVER`, `SMTP_USER`, `SMTP_PASSWORD`, `BACKUP_EMAIL_TO` - отправка бэкапов;
+   - `ZABBIX_URL` и `ZABBIX_TOKEN` (или `ZABBIX_USER` и `ZABBIX_PASSWORD`) - регистрация роутеров в Zabbix.
+
+   DNS, VLAN, SNMP и канал прошивки уже заданы по решениям заказчика.
+2. По желанию: скопировать `.env.example` в `.env` в корне и указать `MT_ACCOUNT` и `MT_PASSWORD` от mikrotik.com. Это пробная лицензия CHR на 60 дней, без неё порт роутера ограничен 1 Мбит/с.
+
+Файлы `.env` в git не попадают.
+
+## Запуск
+
+Требуется Docker Desktop и 16 ГБ памяти (29 роутеров занимают около 8 ГБ).
 
 ```bash
 docker build -t netstd/chr:7.25.1 --build-arg CHR_VERSION=7.25.1 chr
@@ -30,30 +59,59 @@ docker compose up -d --build
 docker compose exec lab python provision.py
 ```
 
-- Панель: http://localhost:8080
-- Zabbix: http://localhost:8081 (Admin / zabbix)
+| Сервис | Адрес |
+|---|---|
+| Панель мониторинга | http://localhost:8080 |
+| Zabbix | http://localhost:8081 (Admin / zabbix) |
 
-## Запуск плейбуков
+Плейбуки:
 
 ```bash
 docker compose run --rm ansible ansible-playbook playbooks/site.yml --limit ekb-01   # одна точка
 docker compose run --rm ansible ansible-playbook playbooks/site.yml                  # вся сеть
-docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml            # проверка SNMP, без изменений
+docker compose run --rm ansible ansible-playbook playbooks/snmp_check.yml            # проверка SNMP без изменений
 ```
 
-`site.yml` применяет DNS, IP Services, SNMP, бэкап и VLAN. Прошивка (`firmware.yml`), перевод портов в VLAN (`vlan_ports.yml`) и Zabbix (`zabbix.yml`) запускаются отдельно.
+## Плейбуки
 
-## Своя сеть вместо двойника
+| Пункт задачи | Плейбук |
+|---|---|
+| 1. Ежедневный бэкап на почту | `backup.yml` |
+| 2. Обновление RouterOS и RouterBOARD | `firmware.yml` |
+| 3. DNS 10.0.1.10 и 10.0.1.20 | `dns.yml` |
+| 4. IP Services только из 10.0.0.0/8 | `services.yml` |
+| 5. Бридж BR-VLAN, VLAN и порты | `vlans.yml`, `vlan_ports.yml` |
+| 6. SNMP v2c, сервер 10.0.1.34 | `snmp_enable.yml`, `snmp_check.yml` |
+| Регистрация в Zabbix | `zabbix.yml` |
+| Шифрование API (api-ssl) | `api_ssl.yml` |
+| Эталон целиком (пункты 1, 3-6) | `site.yml` |
+
+## Рабочая сеть
 
 1. Заполнить список роутеров `ansible/inventory/prod.csv` по образцу `ansible/inventory/registry.example.csv`.
-2. Собрать из него инвентарь:
+2. Собрать инвентарь:
    ```bash
    docker compose run --rm ansible python tools/registry2inventory.py inventory/prod.csv -o inventory/prod/hosts.yml
    ```
-3. Сначала проверить доступ, потом запускать на одной точке:
+3. Проверить доступ и запустить на одной точке в режиме проверки:
    ```bash
    docker compose run --rm ansible ansible-playbook -i inventory/prod playbooks/snmp_check.yml
    docker compose run --rm ansible ansible-playbook -i inventory/prod playbooks/site.yml --check --diff --limit <точка>
    ```
 
-Пароли для своей сети лучше хранить в ansible-vault, а не в `.env`. Как это сделать и в каком порядке переводить сеть, описано в [MANUAL.md](MANUAL.md#перевод-на-сеть-заказчика).
+Пароли для рабочей сети хранятся в ansible-vault. Порядок перевода описан в [MANUAL.md](MANUAL.md#перевод-на-сеть-заказчика).
+
+## Панель мониторинга
+
+Данные на панель приходят с роутеров по API RouterOS раз в секунду.
+
+| | |
+|---|---|
+| ![Таблица узлов](assets/screenshots/nodes.png) | ![Карточка узла](assets/screenshots/card.png) |
+| Таблица узлов: состояние, канал в ЦОД, задержка, ресурсы, соответствие эталону | Карточка узла: ресурсы, графики за 15 минут, порты, соседи OSPF |
+| ![Сценарий отказа](assets/screenshots/scenario.png) | ![Соответствие эталону](assets/screenshots/audit.png) |
+| Отказ регионального узла: точки переходят на резервные каналы | Проверка эталона по пунктам задачи каждые 30 с. На снимке отправка бэкапов выключена, поэтому пункт 1 отмечен как отклонение |
+
+## Документация
+
+Подробное описание архитектуры, панели, плейбуков, перевода на рабочую сеть и результатов испытаний: [MANUAL.md](MANUAL.md).
